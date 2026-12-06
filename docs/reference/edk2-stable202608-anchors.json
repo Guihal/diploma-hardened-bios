@@ -1,0 +1,36 @@
+{
+  "tag": "edk2-stable202608",
+  "commit": "2970e5699ba6267f3384ffab20f96647578aebc8",
+  "anchors": [
+    {
+      "id": "edk2-001",
+      "path": "BaseTools/Source/Python/build/build.py",
+      "line": 78,
+      "match": "\\#\\ Check\\ if\\ SOURCE_DATE_EPOCH\\ is\\ set\\ in\\ environment,\\ or\\ set\\ it\\ to\\ current\\ timestamp\\."
+    },
+    {
+      "id": "edk2-002",
+      "path": "MdeModulePkg/MdeModulePkg.dsc",
+      "line": 364,
+      "match": "MdeModulePkg/Universal/BootManagerPolicyDxe/BootManagerPolicyDxe\\.inf"
+    },
+    {
+      "id": "edk2-003",
+      "path": "MdeModulePkg/Universal/BootManagerPolicyDxe/BootManagerPolicyDxe.inf",
+      "line": 50,
+      "match": "gEfiBootManagerPolicyProtocolGuid\\s+##\\s*PRODUCES"
+    },
+    {
+      "id": "edk2-004",
+      "path": "OvmfPkg/OvmfPkgX64.dsc",
+      "line": 601,
+      "match": "gEfiMdeModulePkgTokenSpaceGuid\\.PcdMaxVariableSize\\|0x8400"
+    },
+    {
+      "id": "edk2-005",
+      "path": "OvmfPkg/VirtioBlkDxe/VirtioBlk.inf",
+      "line": 36,
+      "match": "gEfiBlockIoProtocolGuid\\ \\ \\ \\#\\#\\ BY_START"
+    }
+  ]
+}
