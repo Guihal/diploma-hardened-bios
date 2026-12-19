@@ -287,10 +287,10 @@ def script_selftest(profile, pcr_banks, timeout):
         return 0
 
 
-def script_journal_append(profile, pcr_banks, timeout):
+def script_journal_append(profile, pcr_banks, timeout, code=None):
     """M7: запись события в журнал, сверка окна и измерение в PCR 6."""
-    with Stand(profile, pcr_banks=pcr_banks) as stand:
-        line, _ = wait_marker(stand, r"JOURNAL-OK seq=\d+ head=[0-9a-f]+ state=\w+", timeout)
+    with Stand(profile, pcr_banks=pcr_banks, code=code) as stand:
+        line, _ = wait_marker(stand, r"JOURNAL-OK seq=\d+ head=[0-9a-fA-F]+ state=\w+", timeout)
         print(line)
         print(f"JOURNAL-SCRIPT-OK script=journal-append debugcon={stand.debug_log}")
         return 0
@@ -412,7 +412,7 @@ def main(argv):
             return 1
     if args.script == "journal-append":
         try:
-            return script_journal_append(args.profile, args.pcr_banks, args.timeout)
+            return script_journal_append(args.profile, args.pcr_banks, args.timeout, code=args.code)
         except (OSError, RuntimeError, ValueError) as error:
             print(f"JOURNAL-SCRIPT-FAIL {error}")
             return 1
