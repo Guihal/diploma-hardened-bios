@@ -298,7 +298,7 @@ SnapshotRoundTripAndBounds (
   for (std::size_t i = 0; i < kJournalEpochSize; ++i) {
     snapshot.epoch[i] = static_cast<std::uint8_t>(i);
   }
-  std::uint8_t encoded[kJournalSnapshotSize] = {};
+  std::uint8_t encoded[kJournalSnapshotBytes] = {};
   EncodeJournalSnapshot(snapshot, encoded);
 
   JournalSnapshot decoded;

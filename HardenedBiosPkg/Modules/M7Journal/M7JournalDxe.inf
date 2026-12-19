@@ -1,0 +1,46 @@
+##
+# M7 Journal: энергонезависимый журнал безопасности, кольцо NVRAM,
+# снимок TPM через M10, измерение событий в PCR 6.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = M7JournalDxe
+  FILE_GUID      = 2f8a4d61-7c30-4b95-8e12-5a6d9c0f3b74
+  MODULE_TYPE    = DXE_DRIVER
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = M7JournalEntry
+
+[Sources]
+  M7JournalDxe.cpp
+  ../../Library/HbJournalCore/HbJournalFormat.cpp
+  ../../Library/HbJournalCore/HbJournalCore.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
+  UefiDriverEntryPoint
+  HbCryptoLib
+  HbTcgHaltLib
+
+[BuildOptions]
+  GCC:*_*_*_CXX_FLAGS = -fno-rtti -fno-exceptions
+
+[Protocols]
+  gEfiTcg2ProtocolGuid             ## CONSUMES
+  gEfiVariableArchProtocolGuid     ## CONSUMES
+  gEfiVariableWriteArchProtocolGuid ## CONSUMES
+
+[Guids]
+  gEfiEventReadyToBootGuid         ## CONSUMES
+
+[Depex]
+  gEfiTcg2ProtocolGuid AND gEfiVariableArchProtocolGuid AND gEfiVariableWriteArchProtocolGuid

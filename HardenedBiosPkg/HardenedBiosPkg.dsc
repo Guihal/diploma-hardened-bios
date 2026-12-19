@@ -36,3 +36,4 @@
   HardenedBiosPkg/Test/HostTests/Crypto/CryptoHostTest.inf
   HardenedBiosPkg/Test/HostTests/SecureStore/SecureStoreHostTest.inf
   HardenedBiosPkg/Test/HostTests/Sec/SecHostTest.inf
+  HardenedBiosPkg/Test/HostTests/Journal/JournalHostTest.inf

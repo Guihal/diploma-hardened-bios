@@ -287,6 +287,15 @@ def script_selftest(profile, pcr_banks, timeout):
         return 0
 
 
+def script_journal_append(profile, pcr_banks, timeout):
+    """M7: запись события в журнал, сверка окна и измерение в PCR 6."""
+    with Stand(profile, pcr_banks=pcr_banks) as stand:
+        line, _ = wait_marker(stand, r"JOURNAL-OK seq=\d+ head=[0-9a-f]+ state=\w+", timeout)
+        print(line)
+        print(f"JOURNAL-SCRIPT-OK script=journal-append debugcon={stand.debug_log}")
+        return 0
+
+
 def script_crash(profile, pcr_banks, timeout):
     """Обрыв питания посреди записи: после перезапуска принимается только старое
     либо только новое поколение, смеси нет."""
@@ -371,7 +380,7 @@ def main(argv):
                         help="вывести debugcon (из файла или текущего прогона)")
     parser.add_argument("--pcr-dump", action="store_true", help="разобрать кадры HB-PCR из debugcon")
     parser.add_argument("--diag", action="store_true", help="диагностическая сборка (маркеры self-test)")
-    parser.add_argument("--script", choices=("m10-selftest", "m10-lock-reboot"),
+    parser.add_argument("--script", choices=("m10-selftest", "m10-lock-reboot", "journal-append"),
                         help="сценарий стенда")
     parser.add_argument("--no-tpm", action="store_true", help="запустить ВМ без эмулятора TPM")
     parser.add_argument("--crash-during-write", action="store_true",
@@ -400,6 +409,12 @@ def main(argv):
             return script_crash(args.profile, args.pcr_banks, args.timeout)
         except (OSError, RuntimeError, ValueError) as error:
             print(f"M10-CRASH-FAIL {error}")
+            return 1
+    if args.script == "journal-append":
+        try:
+            return script_journal_append(args.profile, args.pcr_banks, args.timeout)
+        except (OSError, RuntimeError, ValueError) as error:
+            print(f"JOURNAL-SCRIPT-FAIL {error}")
             return 1
     if args.script == "m10-lock-reboot":
         try:

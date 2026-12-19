@@ -11,14 +11,14 @@ namespace hb {
 
 namespace {
 
-void CopyBytes(std::uint8_t* target, const std::uint8_t* source, std::size_t size)
+void CopyJournalBytes(std::uint8_t* target, const std::uint8_t* source, std::size_t size)
 {
   for (std::size_t i = 0; i < size; ++i) {
     target[i] = source[i];
   }
 }
 
-bool EqualBytes(const std::uint8_t* left, const std::uint8_t* right, std::size_t size)
+bool EqualJournalBytes(const std::uint8_t* left, const std::uint8_t* right, std::size_t size)
 {
   std::uint8_t difference = 0;
   for (std::size_t i = 0; i < size; ++i) {
@@ -29,9 +29,9 @@ bool EqualBytes(const std::uint8_t* left, const std::uint8_t* right, std::size_t
 
 bool SnapshotEqual(const JournalSnapshot& left, const JournalSnapshot& right)
 {
-  return EqualBytes(left.epoch, right.epoch, kJournalEpochSize) && left.seq == right.seq &&
-         left.wb == right.wb && EqualBytes(left.head, right.head, kJournalHeadSize) &&
-         EqualBytes(left.lastSlot, right.lastSlot, kJournalSlotSize) && left.flags == right.flags;
+  return EqualJournalBytes(left.epoch, right.epoch, kJournalEpochSize) && left.seq == right.seq &&
+         left.wb == right.wb && EqualJournalBytes(left.head, right.head, kJournalHeadSize) &&
+         EqualJournalBytes(left.lastSlot, right.lastSlot, kJournalSlotSize) && left.flags == right.flags;
 }
 
 } // namespace
@@ -116,10 +116,10 @@ HbResult<void> JournalCore::VerifyWindow(const JournalSnapshot& snapshot, bool u
     if (!parsed) {
       return parsed;
     }
-    if (decoded.seq != seq || !EqualBytes(decoded.epoch, snapshot.epoch, kJournalEpochSize)) {
+    if (decoded.seq != seq || !EqualJournalBytes(decoded.epoch, snapshot.epoch, kJournalEpochSize)) {
       return HbResult<void>::Fail(HbError::JournalCorrupt);
     }
-    if (!first && !EqualBytes(decoded.prevHead, running, kJournalHeadSize)) {
+    if (!first && !EqualJournalBytes(decoded.prevHead, running, kJournalHeadSize)) {
       return HbResult<void>::Fail(HbError::JournalCorrupt);
     }
     HbResult<void> hashed = ComputeJournalHead(decoded.prevHead, seq, raw, running);
@@ -131,13 +131,13 @@ HbResult<void> JournalCore::VerifyWindow(const JournalSnapshot& snapshot, bool u
       break;
     }
   }
-  if (!EqualBytes(running, snapshot.head, kJournalHeadSize)) {
+  if (!EqualJournalBytes(running, snapshot.head, kJournalHeadSize)) {
     return HbResult<void>::Fail(HbError::JournalCorrupt);
   }
   if (!useTpmLastSlot) {
     const std::uint8_t* raw = ring_ + kJournalRingHeaderSize +
                              static_cast<std::size_t>(snapshot.seq % kJournalSlotCount) * kJournalSlotSize;
-    if (!EqualBytes(raw, snapshot.lastSlot, kJournalSlotSize)) {
+    if (!EqualJournalBytes(raw, snapshot.lastSlot, kJournalSlotSize)) {
       return HbResult<void>::Fail(HbError::JournalCorrupt);
     }
   }
@@ -156,8 +156,8 @@ bool JournalCore::NextSlotPresent(const JournalSnapshot& snapshot) const
   if (!DecodeJournalSlot(raw, decoded)) {
     return false;
   }
-  return decoded.seq == next && EqualBytes(decoded.epoch, snapshot.epoch, kJournalEpochSize) &&
-         EqualBytes(decoded.prevHead, snapshot.head, kJournalHeadSize);
+  return decoded.seq == next && EqualJournalBytes(decoded.epoch, snapshot.epoch, kJournalEpochSize) &&
+         EqualJournalBytes(decoded.prevHead, snapshot.head, kJournalHeadSize);
 }
 
 HbResult<void> JournalCore::Verify()
@@ -226,7 +226,7 @@ HbResult<void> JournalCore::Verify()
   // Последний слот подтверждается только снимком TPM. Остальные живые записи
   // обязаны совпасть, иначе это не восстановление, а доверие к NVRAM.
   if (VerifyWindow(snapshot_, true)) {
-    CopyBytes(ring_ + kJournalRingHeaderSize +
+    CopyJournalBytes(ring_ + kJournalRingHeaderSize +
                 static_cast<std::size_t>(snapshot_.seq % kJournalSlotCount) * kJournalSlotSize,
               snapshot_.lastSlot, kJournalSlotSize);
     HbResult<void> written = nv_.WriteRing(ring_, sizeof(ring_));
@@ -322,8 +322,11 @@ HbResult<void> JournalCore::Append(const JournalEvent& event)
     next.wb = seq - (kJournalSlotCount - 1);
   }
 
+  JournalEvent effective = event;
+  effective.timeValid = event.timeValid && JournalTimeIsValid(event.time);
+
   std::uint8_t slot[kJournalSlotSize] = {};
-  HbResult<void> encoded = EncodeJournalSlot(event, next.epoch, seq, next.head, slot);
+  HbResult<void> encoded = EncodeJournalSlot(effective, next.epoch, seq, next.head, slot);
   if (!encoded) {
     return encoded;
   }
@@ -334,8 +337,8 @@ HbResult<void> JournalCore::Append(const JournalEvent& event)
   }
 
   next.seq = seq;
-  CopyBytes(next.head, head, kJournalHeadSize);
-  CopyBytes(next.lastSlot, slot, kJournalSlotSize);
+  CopyJournalBytes(next.head, head, kJournalHeadSize);
+  CopyJournalBytes(next.lastSlot, slot, kJournalSlotSize);
   next.flags = 0;
 
   HbResult<void> committed = CommitSnapshot(next);
@@ -343,7 +346,7 @@ HbResult<void> JournalCore::Append(const JournalEvent& event)
     return committed;
   }
 
-  CopyBytes(ring_ + kJournalRingHeaderSize +
+  CopyJournalBytes(ring_ + kJournalRingHeaderSize +
               static_cast<std::size_t>(seq % kJournalSlotCount) * kJournalSlotSize,
             slot, kJournalSlotSize);
   HbResult<void> ringWritten = nv_.WriteRing(ring_, sizeof(ring_));
@@ -370,8 +373,9 @@ HbResult<void> JournalCore::Append(const JournalEvent& event)
 
 HbResult<void> JournalCore::Export()
 {
-  if (!verified_ || state_ == JournalWindowState::Uninitialized ||
-      state_ == JournalWindowState::Corrupt || state_ == JournalWindowState::TpmStateLost) {
+  if (!verified_ || (state_ != JournalWindowState::Consistent &&
+                     state_ != JournalWindowState::Wrapped &&
+                     state_ != JournalWindowState::AfterCommit)) {
     return HbResult<void>::Fail(HbError::JournalCorrupt);
   }
   return nv_.WriteExport(ring_, sizeof(ring_));

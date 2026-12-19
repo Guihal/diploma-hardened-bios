@@ -46,7 +46,7 @@ inline constexpr std::size_t kJournalHeadSize = 32;
 inline constexpr std::size_t kJournalRingHeaderSize = 32;
 inline constexpr std::size_t kJournalRingSize =
   kJournalRingHeaderSize + kJournalSlotCount * kJournalSlotSize;
-inline constexpr std::size_t kJournalSnapshotSize = 16 + 8 + 8 + 32 + 256 + 4;
+inline constexpr std::size_t kJournalSnapshotBytes = 16 + 8 + 8 + 32 + 256 + 4;
 inline constexpr std::size_t kJournalSlotHeaderSize = 88;
 inline constexpr std::size_t kJournalPayloadMax = kJournalSlotSize - kJournalSlotHeaderSize;
 
@@ -95,6 +95,12 @@ struct JournalGuid {
 inline constexpr JournalGuid kJournalVariableGuid = {{
   0x7c, 0x1d, 0x4e, 0x62, 0x9a, 0x35, 0x4f, 0x80,
   0xa6, 0x11, 0x3c, 0xd2, 0x58, 0x77, 0x0e, 0x94,
+}};
+
+/// GUID протокола M7 для остальных модулей изделия.
+inline constexpr JournalGuid kJournalProtocolGuid = {{
+  0x4a, 0x91, 0x6d, 0x28, 0xb7, 0x5e, 0x43, 0xc1,
+  0x8f, 0x20, 0xd6, 0x39, 0xea, 0x04, 0x7b, 0x55,
 }};
 
 /// Субъект доступа (роль), регистрируемый в слоте.

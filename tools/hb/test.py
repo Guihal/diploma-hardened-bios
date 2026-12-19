@@ -23,6 +23,7 @@ SUITES = {
     "crypto": ["CryptoHostTest"],
     "securestore": ["SecureStoreHostTest"],
     "sec": ["SecHostTest"],
+    "journal": ["JournalHostTest"],
     "all": None,
 }
 

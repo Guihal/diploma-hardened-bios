@@ -17,15 +17,6 @@ void CopyBytes(std::uint8_t* target, const std::uint8_t* source, std::size_t siz
   }
 }
 
-bool EqualBytes(const std::uint8_t* left, const std::uint8_t* right, std::size_t size)
-{
-  std::uint8_t difference = 0;
-  for (std::size_t i = 0; i < size; ++i) {
-    difference |= static_cast<std::uint8_t>(left[i] ^ right[i]);
-  }
-  return difference == 0;
-}
-
 void PutU16(std::uint8_t* out, std::uint16_t value)
 {
   out[0] = static_cast<std::uint8_t>(value);
@@ -224,7 +215,7 @@ void EncodeJournalSnapshot(const JournalSnapshot& snapshot, std::uint8_t* out)
 
 HbResult<void> DecodeJournalSnapshot(const std::uint8_t* data, std::size_t size, JournalSnapshot& snapshot)
 {
-  if (data == nullptr || size != kJournalSnapshotSize) {
+  if (data == nullptr || size != kJournalSnapshotBytes) {
     return HbResult<void>::Fail(HbError::InvalidArgument);
   }
   CopyBytes(snapshot.epoch, data + kSnapshotEpochOffset, kJournalEpochSize);
@@ -250,7 +241,7 @@ HbResult<void> AddJournalField(JournalEvent& event, JournalFieldTag tag, const v
   if (size != 0 && data == nullptr) {
     return HbResult<void>::Fail(HbError::InvalidArgument);
   }
-  if (event.payloadSize + 2 + size > kJournalPayloadMax) {
+  if (static_cast<std::size_t>(event.payloadSize) + 2 + size > kJournalPayloadMax) {
     return HbResult<void>::Fail(HbError::BufferTooSmall);
   }
   const std::uint8_t* bytes = static_cast<const std::uint8_t*>(data);
