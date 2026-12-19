@@ -1,0 +1,24 @@
+##
+# Host-тест дымового контракта U1: собирается и исполняется tools/hb/test.py.
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = SmokeHostTest
+  FILE_GUID                      = 3c8a7e21-5d4b-4f96-a1c8-9e2b7d04f6a3
+  MODULE_TYPE                    = HOST_APPLICATION
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = UefiTestMain
+
+[Sources]
+  SmokeHostTest.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  UnitTestFrameworkPkg/UnitTestFrameworkPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  UnitTestLib

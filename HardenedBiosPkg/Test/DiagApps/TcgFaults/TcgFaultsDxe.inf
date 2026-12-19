@@ -1,0 +1,41 @@
+## @file
+#  TcgFaults: живая проверка TCG2-измерений (только диагностическая сборка).
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = TcgFaultsDxe
+  FILE_GUID      = dd44ab3d-4770-4b56-a88c-135b552db9bb
+  MODULE_TYPE    = DXE_DRIVER
+  VERSION_STRING = 1.0
+  ENTRY_POINT    = TcgFaultsEntry
+
+[Sources]
+  TcgFaults.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  SecurityPkg/SecurityPkg.dec
+  CryptoPkg/CryptoPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseCryptLib
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  PrintLib
+  Tpm2CommandLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiLib
+
+[Protocols]
+  gEfiTcg2ProtocolGuid
+  gEfiTcg2FinalEventsTableGuid
+
+[Depex]
+  gEfiTcg2ProtocolGuid

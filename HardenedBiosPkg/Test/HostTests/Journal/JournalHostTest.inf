@@ -1,0 +1,27 @@
+##
+# Host-тесты M7 Journal (U5): формат слота, цепочка, снимок TPM, автомат
+# восстановления, обрыв и откат NVRAM.
+# Собирается и исполняется tools/hb/test.py --suite journal.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = JournalHostTest
+  FILE_GUID      = 9f4b7c20-6a13-4d8e-b572-3c0e1a9d64f8
+  MODULE_TYPE    = HOST_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = UefiTestMain
+
+[Sources]
+  JournalHostTest.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  UnitTestFrameworkPkg/UnitTestFrameworkPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  UnitTestLib
+  HbCryptoLib

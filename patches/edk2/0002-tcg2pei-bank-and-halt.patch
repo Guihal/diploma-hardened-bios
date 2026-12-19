@@ -1,0 +1,135 @@
+diff --git a/SecurityPkg/Tcg/Tcg2Pei/Tcg2Pei.c b/SecurityPkg/Tcg/Tcg2Pei/Tcg2Pei.c
+index ab7ad9a..85de802 100644
+--- a/SecurityPkg/Tcg/Tcg2Pei/Tcg2Pei.c
++++ b/SecurityPkg/Tcg/Tcg2Pei/Tcg2Pei.c
+@@ -20,6 +20,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ #include <Ppi/Tcg.h>
+ 
+ #include <Guid/TcgEventHob.h>
++#include <HbTcg.hpp>
+ #include <Guid/MeasuredFvHob.h>
+ #include <Guid/TpmInstance.h>
+ #include <Guid/MigratedFvInfo.h>
+@@ -262,7 +263,6 @@ SyncPcrAllocationsAndPcrMask (
+   EFI_TCG2_EVENT_ALGORITHM_BITMAP  TpmHashAlgorithmBitmap;
+   EFI_TCG2_EVENT_ALGORITHM_BITMAP  BiosHashAlgorithmBitmap;
+   UINT32                           TpmActivePcrBanks;
+-  UINT32                           NewTpmActivePcrBanks;
+   UINT32                           Tpm2PcrMask;
+   UINT32                           NewTpm2PcrMask;
+ 
+@@ -273,14 +273,20 @@ SyncPcrAllocationsAndPcrMask (
+   //
+   Status = Tpm2GetCapabilitySupportedAndActivePcrs (&TpmHashAlgorithmBitmap, &TpmActivePcrBanks);
+   if (EFI_ERROR (Status)) {
+-    DEBUG ((DEBUG_ERROR, "%a - Failed to determine TPM capabilities!\n", __func__));
+-    ASSERT_EFI_ERROR (Status);
+-    return;
++    HbTcgHalt (HB_POST_TPM_UNAVAILABLE, "HB-TPM-01", "Tpm2GetCapabilitySupportedAndActivePcrs");
+   }
+ 
+   DEBUG ((DEBUG_INFO, "Tpm2GetCapabilitySupportedAndActivePcrs - TpmHashAlgorithmBitmap: 0x%08x\n", TpmHashAlgorithmBitmap));
+   DEBUG ((DEBUG_INFO, "Tpm2GetCapabilitySupportedAndActivePcrs - TpmActivePcrBanks 0x%08x\n", TpmActivePcrBanks));
+ 
++  //
++  // Изделие: единственный активный банк PCR - SHA-256. Смена банков и ResetCold
++  // запрещены (docs/architecture.md#measured, T-TPM-4, T-TPM-8).
++  //
++  if (TpmActivePcrBanks != HASH_ALG_SHA256) {
++    HbTcgHalt (HB_POST_TPM_BANK_MISMATCH, "HB-TPM-03", "TPM PCR bank mask");
++  }
++
+   Tpm2PcrMask = PcdGet32 (PcdTpm2HashMask);
+   if (Tpm2PcrMask == 0) {
+     //
+@@ -305,39 +311,6 @@ SyncPcrAllocationsAndPcrMask (
+   BiosHashAlgorithmBitmap = PcdGet32 (PcdTcg2HashAlgorithmBitmap);
+   DEBUG ((DEBUG_INFO, "Tcg2HashAlgorithmBitmap: 0x%08x\n", BiosHashAlgorithmBitmap));
+ 
+-  if (((TpmActivePcrBanks & Tpm2PcrMask) != TpmActivePcrBanks) ||
+-      ((TpmActivePcrBanks & BiosHashAlgorithmBitmap) != TpmActivePcrBanks))
+-  {
+-    DEBUG ((DEBUG_INFO, "TpmActivePcrBanks & Tpm2PcrMask = 0x%08x\n", (TpmActivePcrBanks & Tpm2PcrMask)));
+-    DEBUG ((DEBUG_INFO, "TpmActivePcrBanks & BiosHashAlgorithmBitmap = 0x%08x\n", (TpmActivePcrBanks & BiosHashAlgorithmBitmap)));
+-    NewTpmActivePcrBanks  = TpmActivePcrBanks;
+-    NewTpmActivePcrBanks &= Tpm2PcrMask;
+-    NewTpmActivePcrBanks &= BiosHashAlgorithmBitmap;
+-    DEBUG ((DEBUG_INFO, "NewTpmActivePcrBanks 0x%08x\n", NewTpmActivePcrBanks));
+-
+-    DEBUG ((DEBUG_INFO, "%a - Reallocating PCR banks from 0x%X to 0x%X.\n", __func__, TpmActivePcrBanks, NewTpmActivePcrBanks));
+-
+-    if (NewTpmActivePcrBanks == 0) {
+-      DEBUG ((DEBUG_ERROR, "%a - No viable PCRs active! Please set a less restrictive value for PcdTpm2HashMask!\n", __func__));
+-      ASSERT (FALSE);
+-    } else {
+-      DEBUG ((DEBUG_ERROR, "Tpm2PcrAllocateBanks (TpmHashAlgorithmBitmap: 0x%08x, NewTpmActivePcrBanks: 0x%08x)\n", TpmHashAlgorithmBitmap, NewTpmActivePcrBanks));
+-      Status = Tpm2PcrAllocateBanks (NULL, (UINT32)TpmHashAlgorithmBitmap, NewTpmActivePcrBanks);
+-      if (EFI_ERROR (Status)) {
+-        //
+-        // We can't do much here, but we hope that this doesn't happen.
+-        //
+-        DEBUG ((DEBUG_ERROR, "%a - Failed to reallocate PCRs!\n", __func__));
+-        ASSERT_EFI_ERROR (Status);
+-      }
+-
+-      //
+-      // Need reset system, since we just called Tpm2PcrAllocateBanks().
+-      //
+-      ResetCold ();
+-    }
+-  }
+-
+   //
+   // If there are any PCRs that claim support in the Platform mask that are
+   // not supported by the TPM, update the mask.
+@@ -397,8 +370,7 @@ LogHashEvent (
+                         sizeof (*NewEventHdr) + NewEventHdr->EventSize
+                         );
+             if (HobData == NULL) {
+-              RetStatus = EFI_OUT_OF_RESOURCES;
+-              break;
++              HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "TCG 1.2 event HOB alloc");
+             }
+ 
+             CopyMem (HobData, NewEventHdr, sizeof (*NewEventHdr));
+@@ -416,9 +388,8 @@ LogHashEvent (
+                       &gTcgEvent2EntryHobGuid,
+                       sizeof (TcgPcrEvent2->PCRIndex) + sizeof (TcgPcrEvent2->EventType) + Tpm2GetDigestListSize (DigestList) + sizeof (TcgPcrEvent2->EventSize) + NewEventHdr->EventSize
+                       );
+-          if (HobData == NULL) {
+-            RetStatus = EFI_OUT_OF_RESOURCES;
+-            break;
++          if ((HobData == NULL) || HbTcgFaultActive (HB_TCG_FAULT_HOB_OOM)) {
++            HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "TCG2 event HOB alloc");
+           }
+ 
+           TcgPcrEvent2            = HobData;
+@@ -499,6 +470,10 @@ HashLogExtendEvent (
+     Status = LogHashEvent (&DigestList, NewEventHdr, NewEventData);
+   }
+ 
++  if (EFI_ERROR (Status)) {
++    HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "HashLogExtendEvent");
++  }
++
+   if (Status == EFI_DEVICE_ERROR) {
+     DEBUG ((DEBUG_ERROR, "HashLogExtendEvent - %r. Disable TPM.\n", Status));
+     BuildGuidHob (&gTpmErrorHobGuid, 0);
+diff --git a/SecurityPkg/Tcg/Tcg2Pei/Tcg2Pei.inf b/SecurityPkg/Tcg/Tcg2Pei/Tcg2Pei.inf
+index 88f7b21..eba0940 100644
+--- a/SecurityPkg/Tcg/Tcg2Pei/Tcg2Pei.inf
++++ b/SecurityPkg/Tcg/Tcg2Pei/Tcg2Pei.inf
+@@ -36,11 +36,13 @@
+   Tcg2Pei.c
+ 
+ [Packages]
++  HardenedBiosPkg/HardenedBiosPkg.dec
+   MdePkg/MdePkg.dec
+   MdeModulePkg/MdeModulePkg.dec
+   SecurityPkg/SecurityPkg.dec
+ 
+ [LibraryClasses]
++  HbTcgHaltLib
+   HobLib
+   PeimEntryPoint
+   PeiServicesLib

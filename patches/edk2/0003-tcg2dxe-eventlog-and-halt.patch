@@ -1,0 +1,201 @@
+diff --git a/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c b/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c
+index 096e3ef..3b4bb11 100644
+--- a/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c
++++ b/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c
+@@ -15,6 +15,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ #include <Guid/GlobalVariable.h>
+ #include <Guid/HobList.h>
+ #include <Guid/TcgEventHob.h>
++#include <HbTcg.hpp>
+ #include <Guid/EventGroup.h>
+ #include <Guid/EventExitBootServiceFailed.h>
+ #include <Guid/ImageAuthentication.h>
+@@ -972,7 +973,7 @@ TcgDxeLogEvent (
+   EventLogAreaStruct = &mTcgDxeData.EventLogAreaStruct[Index];
+ 
+   if (EventLogAreaStruct->EventLogTruncated) {
+-    return EFI_VOLUME_FULL;
++    HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "TCG event log truncated");
+   }
+ 
+   Status = TcgCommLogEvent (
+@@ -982,10 +983,15 @@ TcgDxeLogEvent (
+              NewEventData,
+              NewEventSize
+              );
++  if (HbTcgFaultActive (HB_TCG_FAULT_EVENTLOG_FULL)) {
++    Status = EFI_OUT_OF_RESOURCES;
++  }
+ 
+   if (Status == EFI_OUT_OF_RESOURCES) {
+     EventLogAreaStruct->EventLogTruncated = TRUE;
+-    return EFI_VOLUME_FULL;
++    HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "TCG event log full");
++  } else if (EFI_ERROR (Status)) {
++    HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "TCG event log write");
+   } else if (Status == EFI_SUCCESS) {
+     EventLogAreaStruct->EventLogStarted = TRUE;
+   }
+@@ -995,16 +1001,13 @@ TcgDxeLogEvent (
+   //
+   if (mTcgDxeData.GetEventLogCalled[Index]) {
+     if (mTcgDxeData.FinalEventsTable[Index] == NULL) {
+-      //
+-      // no need for FinalEventsTable
+-      //
+-      return EFI_SUCCESS;
++      HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "Final events table missing");
+     }
+ 
+     EventLogAreaStruct = &mTcgDxeData.FinalEventLogAreaStruct[Index];
+ 
+     if (EventLogAreaStruct->EventLogTruncated) {
+-      return EFI_VOLUME_FULL;
++      HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "Final events log truncated");
+     }
+ 
+     Status = TcgCommLogEvent (
+@@ -1016,7 +1019,9 @@ TcgDxeLogEvent (
+                );
+     if (Status == EFI_OUT_OF_RESOURCES) {
+       EventLogAreaStruct->EventLogTruncated = TRUE;
+-      return EFI_VOLUME_FULL;
++      HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "Final events log full");
++    } else if (EFI_ERROR (Status)) {
++      HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "Final events log write");
+     } else if (Status == EFI_SUCCESS) {
+       EventLogAreaStruct->EventLogStarted = TRUE;
+       //
+@@ -1240,7 +1245,7 @@ TcgDxeHashLogExtendEvent (
+   TCG_PCR_EVENT2_HDR  NoActionEvent;
+ 
+   if (!mTcgDxeData.BsCap.TPMPresentFlag) {
+-    return EFI_DEVICE_ERROR;
++    HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "TPM present flag cleared");
+   }
+ 
+   if (NewEventHdr->EventType == EV_NO_ACTION) {
+@@ -1283,6 +1288,10 @@ TcgDxeHashLogExtendEvent (
+     }
+   }
+ 
++  if (EFI_ERROR (Status)) {
++    HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "TcgDxeHashLogExtendEvent");
++  }
++
+   if (Status == EFI_DEVICE_ERROR) {
+     DEBUG ((DEBUG_ERROR, "TcgDxeHashLogExtendEvent - %r. Disable TPM.\n", Status));
+     mTcgDxeData.BsCap.TPMPresentFlag = FALSE;
+@@ -1875,7 +1884,9 @@ SetupEventLog (
+              (GuidHob.Raw = GetNextGuidHob (mTcg2EventInfo[Index].EventGuid, GuidHob.Raw)) != NULL)
+       {
+         TcgEvent = AllocateCopyPool (GET_GUID_HOB_DATA_SIZE (GuidHob.Guid), GET_GUID_HOB_DATA (GuidHob.Guid));
+-        ASSERT (TcgEvent != NULL);
++        if ((TcgEvent == NULL) || HbTcgFaultActive (HB_TCG_FAULT_DXE_HOB_IMPORT)) {
++          HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "TCG event HOB import");
++        }
+         GuidHob.Raw = GET_NEXT_HOB (GuidHob);
+         switch (mTcg2EventInfo[Index].LogFormat) {
+           case EFI_TCG2_EVENT_LOG_FORMAT_TCG_1_2:
+@@ -2601,28 +2612,49 @@ OnExitBootServices (
+   IN      VOID       *Context
+   )
+ {
+-  EFI_STATUS  Status;
++  EFI_STATUS                  Status;
++  EFI_TCG2_FINAL_EVENTS_TABLE  *FinalEventsTable;
++
++  //
++  // Изделие: таблица Final Events обязательна до передачи управления ОС;
++  // её отсутствие или неверная версия - останов, а не предупреждение.
++  //
++  if (EFI_ERROR (EfiGetSystemConfigurationTable (&gEfiTcg2FinalEventsTableGuid, (VOID **)&FinalEventsTable)) ||
++      (FinalEventsTable == NULL) ||
++      (FinalEventsTable->Version != EFI_TCG2_FINAL_EVENTS_TABLE_VERSION) ||
++      HbTcgFaultActive (HB_TCG_FAULT_FINAL_EVENTS))
++  {
++    HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "Final events table");
++  }
+ 
+   //
+   // Measure invocation of ExitBootServices,
+   //
+-  Status = TcgMeasureAction (
+-             5,
+-             EFI_EXIT_BOOT_SERVICES_INVOCATION
+-             );
++  if (HbTcgFaultActive (HB_TCG_FAULT_EXIT_MEASURE)) {
++    Status = EFI_DEVICE_ERROR;
++  } else {
++    Status = TcgMeasureAction (
++               5,
++               EFI_EXIT_BOOT_SERVICES_INVOCATION
++               );
++  }
+   if (EFI_ERROR (Status)) {
+-    DEBUG ((DEBUG_ERROR, "%a not Measured. Error!\n", EFI_EXIT_BOOT_SERVICES_INVOCATION));
++    HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "ExitBootServices invocation not measured");
+   }
+ 
+   //
+   // Measure success of ExitBootServices
+   //
+-  Status = TcgMeasureAction (
+-             5,
+-             EFI_EXIT_BOOT_SERVICES_SUCCEEDED
+-             );
++  if (HbTcgFaultActive (HB_TCG_FAULT_EXIT_MEASURE)) {
++    Status = EFI_DEVICE_ERROR;
++  } else {
++    Status = TcgMeasureAction (
++               5,
++               EFI_EXIT_BOOT_SERVICES_SUCCEEDED
++               );
++  }
+   if (EFI_ERROR (Status)) {
+-    DEBUG ((DEBUG_ERROR, "%a not Measured. Error!\n", EFI_EXIT_BOOT_SERVICES_SUCCEEDED));
++    HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "ExitBootServices success not measured");
+   }
+ }
+ 
+@@ -2658,12 +2690,16 @@ OnExitBootServicesFailed (
+   //
+   // Measure Failure of ExitBootServices,
+   //
+-  Status = TcgMeasureAction (
+-             5,
+-             EFI_EXIT_BOOT_SERVICES_FAILED
+-             );
++  if (HbTcgFaultActive (HB_TCG_FAULT_EXIT_MEASURE)) {
++    Status = EFI_DEVICE_ERROR;
++  } else {
++    Status = TcgMeasureAction (
++               5,
++               EFI_EXIT_BOOT_SERVICES_FAILED
++               );
++  }
+   if (EFI_ERROR (Status)) {
+-    DEBUG ((DEBUG_ERROR, "%a not Measured. Error!\n", EFI_EXIT_BOOT_SERVICES_FAILED));
++    HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "ExitBootServices failure not measured");
+   }
+ }
+ 
+diff --git a/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.inf b/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.inf
+index d291c03..02245b5 100644
+--- a/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.inf
++++ b/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.inf
+@@ -41,12 +41,14 @@
+   MeasureBootPeCoff.c
+ 
+ [Packages]
++  HardenedBiosPkg/HardenedBiosPkg.dec
+   MdePkg/MdePkg.dec
+   MdeModulePkg/MdeModulePkg.dec
+   SecurityPkg/SecurityPkg.dec
+   CryptoPkg/CryptoPkg.dec
+ 
+ [LibraryClasses]
++  HbTcgHaltLib
+   MemoryAllocationLib
+   BaseLib
+   UefiBootServicesTableLib

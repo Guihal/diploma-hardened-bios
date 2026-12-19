@@ -1,0 +1,38 @@
+## @file
+#  HbSecManifestCheckLib: проверка сжатого FVMAIN_COMPACT в SEC (M1).
+#
+#  Ядро HbSecCheckCore.cpp не зависит от EDK II и работает по байтовым буферам;
+#  HbSecManifestCheck.cpp даёт C-контракт хука, форму отказа и диагностические
+#  инъекции (только HB_DIAG_BUILD).
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = HbSecManifestCheckLib
+  FILE_GUID      = 7e3c9a41-5b2d-4f86-a0c1-9d4e2b7f6a58
+  MODULE_TYPE    = BASE
+  VERSION_STRING = 0.1
+  LIBRARY_CLASS  = HbSecManifestCheckLib|SEC
+
+[Sources]
+  HbSecCheckCore.cpp
+  HbSecCheckCore.hpp
+  HbSecManifestCheck.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  OvmfPkg/OvmfPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  HbCryptoLib
+  HbManifestLib
+  IoLib
+
+[BuildOptions]
+  # Исключения и RTTI в изделии отключены (docs/architecture.md#package).
+  GCC:*_*_*_CXX_FLAGS = -fno-rtti -fno-exceptions

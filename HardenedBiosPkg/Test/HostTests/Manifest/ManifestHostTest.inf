@@ -1,0 +1,26 @@
+##
+# Host-тесты манифеста выпуска, каталога событий и таблицы кодов отказа (U2).
+# Собирается и исполняется tools/hb/test.py --suite manifest.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = ManifestHostTest
+  FILE_GUID      = 8d2c4f61-0a7b-4e93-b5d8-1c6f3e9a2b47
+  MODULE_TYPE    = HOST_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = UefiTestMain
+
+[Sources]
+  ManifestHostTest.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  UnitTestFrameworkPkg/UnitTestFrameworkPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  UnitTestLib
+  HbManifestLib

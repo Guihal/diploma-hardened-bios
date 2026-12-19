@@ -1,0 +1,29 @@
+##
+# Host-тесты ядра M1 PlatformSec (U8): разбор SEC FV/FVMAIN и проверка дайджестов.
+# Собирается и исполняется tools/hb/test.py --suite sec.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = SecHostTest
+  FILE_GUID      = 3c9e7a52-1d64-4b08-a5f1-8e2c0d6b7f93
+  MODULE_TYPE    = HOST_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = UefiTestMain
+
+[Sources]
+  SecHostTest.cpp
+  ../../../Library/HbSecManifestCheck/HbSecCheckCore.cpp
+  ../../../Library/HbSecManifestCheck/HbSecCheckCore.hpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  UnitTestFrameworkPkg/UnitTestFrameworkPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  UnitTestLib
+  HbManifestLib
+  HbCryptoLib

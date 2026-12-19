@@ -1,0 +1,42 @@
+##
+# M10 SecureStore: единственный владелец NV-хранилища TPM и авторизации
+# иерархий. Ядро HbSecureStore.cpp общее с host-тестами.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = M10SecureStoreDxe
+  FILE_GUID      = 6b0f3d72-4c18-4a5e-9b31-8e2d7f4051a9
+  MODULE_TYPE    = DXE_DRIVER
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = M10SecureStoreEntry
+
+[Sources]
+  HbSecureStore.cpp
+  M10SecureStoreDxe.cpp
+  ../../Test/DiagApps/M10SelfTest/M10SelfTest.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  SecurityPkg/SecurityPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MemoryAllocationLib
+  Tpm2CommandLib
+  Tpm2DeviceLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[BuildOptions]
+  # Виртуальные интерфейсы хранилища; RTTI и исключения в изделии отключены.
+  # Флаги только для C++: C-файлы (AutoGen.c) остаются под -Werror.
+  GCC:*_*_*_CXX_FLAGS = -fno-rtti -fno-exceptions
+
+[Depex]
+  # M10 работает, когда стек TPM уже инициализирован. Отсутствие TPM
+  # обнаруживает BDS-конвейер (HB-TPM-01) до запроса пароля.
+  gEfiTcg2ProtocolGuid

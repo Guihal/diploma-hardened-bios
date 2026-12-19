@@ -1,0 +1,30 @@
+##
+# HbCryptoLib: фасад M8 (Стрибог-256, SHA-256/512, PBKDF2, HKDF,
+# сравнение за постоянное время).
+#
+# Ядро Стрибога не зависит от EDK II и компилируется и в прошивку, и в
+# host-тесты; SHA/PBKDF2/HKDF берутся из BaseCryptLib (PLAN §6.3).
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = HbCryptoLib
+  FILE_GUID      = e1f87412-c2f3-4905-ac85-afd32c64f99c
+  MODULE_TYPE    = BASE
+  VERSION_STRING = 0.1
+  LIBRARY_CLASS  = HbCryptoLib
+
+[Sources]
+  HbCrypto.cpp
+  HbStreebog.cpp
+  HbStreebogInternal.hpp
+  HbStreebogConstants.inc
+
+[Packages]
+  MdePkg/MdePkg.dec
+  CryptoPkg/CryptoPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseCryptLib

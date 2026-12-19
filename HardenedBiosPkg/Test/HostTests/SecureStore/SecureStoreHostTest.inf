@@ -1,0 +1,26 @@
+##
+# Host-тесты M10 SecureStore (U4): формат, поколения, неопределённая запись,
+# первичная защита lockoutAuth, закрытие хранилища.
+# Собирается и исполняется tools/hb/test.py --suite securestore.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = SecureStoreHostTest
+  FILE_GUID      = 4c7e2b90-8d15-4f63-a2c8-5e9b0d7146fa
+  MODULE_TYPE    = HOST_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = UefiTestMain
+
+[Sources]
+  SecureStoreHostTest.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  UnitTestFrameworkPkg/UnitTestFrameworkPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  UnitTestLib

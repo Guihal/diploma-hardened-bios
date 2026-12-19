@@ -1,0 +1,27 @@
+##
+# Host-тесты M8: Стрибог-256, SHA-256/512, PBKDF2, HKDF, сравнение за
+# постоянное время (U3).
+# Собирается и исполняется tools/hb/test.py --suite crypto.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = CryptoHostTest
+  FILE_GUID      = 26d4f9aa-f3d9-4ee7-9859-008c67341d22
+  MODULE_TYPE    = HOST_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = UefiTestMain
+
+[Sources]
+  CryptoHostTest.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  UnitTestFrameworkPkg/UnitTestFrameworkPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  UnitTestLib
+  HbCryptoLib

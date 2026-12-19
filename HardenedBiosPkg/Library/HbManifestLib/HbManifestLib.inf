@@ -1,0 +1,22 @@
+##
+# HbManifestLib: формат манифеста выпуска, коды отказа и каталог событий.
+# Ядро не зависит от EDK II: чистый freestanding C++20, компилируется и в
+# прошивку, и в host-тесты, и в hb-manifest.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = HbManifestLib
+  FILE_GUID      = 6a1f3c2e-8d4b-4e57-9c0a-3b2f1d8e5a70
+  MODULE_TYPE    = BASE
+  VERSION_STRING = 0.1
+  LIBRARY_CLASS  = HbManifestLib
+
+[Sources]
+  HbErrors.cpp
+  HbEventCatalog.cpp
+  HbManifest.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec

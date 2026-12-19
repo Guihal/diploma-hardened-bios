@@ -1,0 +1,27 @@
+## @file
+#  HbTcgHaltLib: останов TCG2-измерений и диагностические инъекции.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = HbTcgHaltLib
+  FILE_GUID      = 202af3dc-e660-48ae-a33c-ae680f76564a
+  MODULE_TYPE    = BASE
+  VERSION_STRING = 1.0
+  LIBRARY_CLASS  = HbTcgHaltLib|PEIM DXE_DRIVER
+
+[Sources]
+  HbTcgHaltLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  OvmfPkg/OvmfPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  IoLib
+  QemuFwCfgLib

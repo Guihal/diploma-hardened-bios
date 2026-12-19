@@ -1,0 +1,25 @@
+##
+# Пакет изделия: защищённая базовая система ввода-вывода.
+##
+
+[Defines]
+  DEC_SPECIFICATION = 0x00010005
+  PACKAGE_NAME      = HardenedBiosPkg
+  PACKAGE_GUID      = 6f1c8a2d-4b7e-4f3a-9d21-8c5e0a7b2f14
+  PACKAGE_VERSION   = 0.1
+
+[Includes]
+  Include
+  Platform/Include
+
+[Guids]
+
+[Protocols]
+
+[Ppis]
+
+[LibraryClasses]
+  HbManifestLib
+  HbCryptoLib
+  HbTcgHaltLib
+  HbSecManifestCheckLib
