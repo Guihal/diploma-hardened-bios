@@ -31,7 +31,7 @@ namespace {
 
 constexpr UINT32 kPcrCount = 24;
 constexpr UINT32 kDigestSize = 32;
-constexpr UINT32 kCheckedPcrs[] = { 0, 2, 4, 5, 7 };
+constexpr UINT32 kCheckedPcrs[] = { 0, 2, 4, 5, 7, 6};
 constexpr UINT32 kMaxEvents = 4096;
 constexpr UINT32 kMaxDigests = 16;
 constexpr UINT32 kMaxEventSize = 0x100000;
