@@ -14,6 +14,9 @@
 
 [Sources]
   SecureStoreHostTest.cpp
+  ../../../Modules/M10SecureStore/HbSecureStore.cpp
+  ../../../Modules/M10SecureStore/VaultRecords.cpp
+  ../../../Modules/M10SecureStore/VaultProtection.cpp
 
 [Packages]
   MdePkg/MdePkg.dec
