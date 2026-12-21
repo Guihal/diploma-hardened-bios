@@ -96,6 +96,15 @@ def firmware_code(profile):
     return build_dir(profile) / "FV" / "HB_CODE.fd"
 
 
+def diagnostic(profile):
+    """Диагностический образ (HB_DIAG_BUILD=TRUE): отдельные FD и кодовая часть."""
+    return build_dir(profile) / "FV" / "HB_DIAG.fd"
+
+
+def diagnostic_code(profile):
+    return build_dir(profile) / "FV" / "HB_DIAG_CODE.fd"
+
+
 def variables(profile):
     return build_dir(profile) / "FV" / "HB_VARS.fd"
 

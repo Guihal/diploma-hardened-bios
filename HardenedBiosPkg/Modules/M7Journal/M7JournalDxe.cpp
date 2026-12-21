@@ -193,32 +193,20 @@ class M10SnapshotStore final : public IJournalSnapshotStore {
   ISecureStore& store_;
 };
 
-/// Эпоха журнала: домен-отделение + случайный секрет TPM из M10.
-/// M10 остаётся единственным владельцем TPM-энтропии; наружу выходит только
-/// необратимо выведенный публичный идентификатор эпохи.
+/// Эпоха журнала: 16 случайных байт TPM из M10 (architecture #journal).
+/// M10 остаётся единственным владельцем TPM-энтропии. FillEpoch вызывается
+/// только при создании новой эпохи (журнал Uninitialized), дальше эпоха
+/// хранится в снимке и между стартами не меняется.
 class M10Entropy final : public IJournalEntropy {
  public:
   explicit M10Entropy(ISecureStore& store) : store_(store) {}
 
   HbResult<void> FillEpoch(std::uint8_t (&epoch)[kJournalEpochSize]) override
   {
-    HbResult<VaultValue> key = store_.Read(VaultId::LockoutKey);
-    if (!key || !key.Value().defined || key.Value().size != kLockoutKeySize) {
+    HbResult<void> random = store_.GetRandom(epoch, sizeof(epoch));
+    if (!random) {
       return HbResult<void>::Fail(HbError::TpmUnavailable);
     }
-    std::uint8_t material[16 + kLockoutKeySize] = {
-      'H', 'B', '-', 'J', 'R', 'N', '-', 'E', 'P', 'O', 'C', 'H', '-', 'v', '1', 0,
-    };
-    CopyMem(material + 16, key.Value().data, kLockoutKeySize);
-    std::uint8_t digest[kSha256DigestSize] = {};
-    HbResult<void> hashed = Sha256(material, sizeof(material), digest);
-    WipeBytes(material, sizeof(material));
-    if (!hashed) {
-      WipeBytes(digest, sizeof(digest));
-      return HbResult<void>::Fail(HbError::TpmUnavailable);
-    }
-    CopyMem(epoch, digest, kJournalEpochSize);
-    WipeBytes(digest, sizeof(digest));
     return HbResult<void>::Ok();
   }
 

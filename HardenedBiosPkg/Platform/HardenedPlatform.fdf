@@ -24,6 +24,10 @@ ErasePolarity = 1
 BlockSize     = $(BLOCK_SIZE)
 NumBlocks     = $(FW_BLOCKS)
 
+# Границы SEC FV для читателей манифеста (M2/M5/M6/M9/M11/M3): fixed PCD из FD.
+SET gHbTokenSpaceGuid.PcdHbSecFvOffset = $(SECFV_OFFSET)
+SET gHbTokenSpaceGuid.PcdHbSecFvSize   = $(SECFV_SIZE)
+
 !include OvmfPkg/Include/Fdf/VarStore.fdf.inc
 
 $(VARS_SIZE)|$(FVMAIN_SIZE)
@@ -90,6 +94,12 @@ READ_LOCK_STATUS   = TRUE
 # The code in this FV handles the initial firmware startup, and
 # decompresses the PEI and DXE FVs which handles the rest of the boot sequence.
 #
+!if $(HB_HAS_MANIFEST) == TRUE
+FILE FREEFORM = 14AC3B7D-909E-4F26-B3A1-C8E5D2F60748 {
+  SECTION RAW = HardenedBiosPkg/Platform/HbManifest.bin
+}
+!endif
+
 INF  OvmfPkg/Sec/SecMain.inf
 
 INF  RuleOverride=RESET_VECTOR OvmfPkg/ResetVector/ResetVector.inf
