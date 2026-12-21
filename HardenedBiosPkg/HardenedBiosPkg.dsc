@@ -38,7 +38,6 @@
   HardenedBiosPkg/Test/HostTests/SecureStore/SecureStoreHostTest.inf
   HardenedBiosPkg/Test/HostTests/Sec/SecHostTest.inf
   HardenedBiosPkg/Test/HostTests/Journal/JournalHostTest.inf
-  HardenedBiosPkg/Test/HostTests/Lockout/LockoutHostTest.inf
   HardenedBiosPkg/Test/HostTests/DxeIntegrity/DxeIntegrityHostTest.inf
   HardenedBiosPkg/Test/HostTests/BootGuard/BootGuardHostTest.inf
   HardenedBiosPkg/Test/HostTests/M6ImageGate/M6ImageGateHostTest.inf

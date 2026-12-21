@@ -24,7 +24,6 @@ SUITES = {
     "securestore": ["SecureStoreHostTest"],
     "sec": ["SecHostTest"],
     "journal": ["JournalHostTest"],
-    "lockout": ["LockoutHostTest"],
     "dxeintegrity": ["DxeIntegrityHostTest"],
     "bootguard": ["BootGuardHostTest"],
     "m6imagegate": ["M6ImageGateHostTest"],

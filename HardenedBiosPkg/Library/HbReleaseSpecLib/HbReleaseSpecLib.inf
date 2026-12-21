@@ -1,0 +1,24 @@
+##
+# HbReleaseSpecLib: разбор spec.json инструментария выпуска в Manifest.
+# Отдельная библиотека от HbManifestLib: этот код нужен только host-инструменту
+# и host-тестам, а HbManifestLib линкуется --whole-archive в SEC.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = HbReleaseSpecLib
+  FILE_GUID      = c4e8a1d2-6b3f-4a70-8e59-2d7c0b5f9a13
+  MODULE_TYPE    = BASE
+  VERSION_STRING = 0.1
+  LIBRARY_CLASS  = HbReleaseSpecLib
+
+[Sources]
+  HbReleaseSpec.cpp
+  ReleaseSpecValues.cpp
+  ReleaseSpecTables.cpp
+  ReleaseSpecInternal.hpp
+  ReleaseSpecReader.hpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
