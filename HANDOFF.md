@@ -40,10 +40,16 @@ NOT VERIFIED: LoadImage UKI path + T-BOOT-3 → UNIT-5.7. Details: firmware.md:5
   live HB-E2E-OK phase=bds, маркеры M9 ×3, HB-HALT ×0, порядок M2→M9→M5. Прогон без
   диска → HB-HALT HB-HW-01 (корректный отказ, не дефект). NOT VERIFIED: T-HW-1/2 на
   реальной ВМ, ATA/NVMe/SCSI пути, серийник в DiskId — UNIT-5.7. Details: firmware.md:601.
-- UNIT-5.6 M11 KeyEnrollDxe — делегирован воркеру job-3faddf05 (13:36, бриф
-  TASK-u5-6-m11-keyenroll.md). Ключи — байт-в-байт из манифеста (M2 сверяет NVRAM
-  с manifest.Key через ConstTimeEqual); путь записи ключей решает воркер с доказательством
-  идентичности. Гейт — после отчёта.
+- UNIT-5.6 M11 KeyEnrollDxe — ЗАКРЫТ ГЕЙТОМ (21.12.2026, job-536949bd ok:true,
+  class:none). Реализован: DXE_DRIVER зачисления ключей Secure Boot из манифеста
+  (путь EnrollFromInput — байт-в-байт = манифестный ESL), порядок db→dbx→dbt→KEK→PK,
+  фаза 1/2 в M10 KeyEnrollPhase (M2-совместимая), ResetSystem(Cold) после PK, отказы
+  HB-SB-01/POST 0x8C; host-тесты 18/18, suite=all; packaging required=83/ranges=81;
+  live: зачисление+перезагрузка → SetupMode=0/SecureBoot=1 → M2 политика совпала → BDS,
+  HB-HALT ×0. Red-сценарии T-SB-1/6/7/8 → UNIT-5.7; замечания гейта: (а) T-SB-6 конфликт
+  источников (halt M11 0x8C vs HB-NVR-04 M2) — решить в 5.7; (б) крюк sb-kek-write
+  недостижим в diag-сборке (M11 вне diag) — для T-SB-8 нужен другой способ сбоя записи KEK.
+  Details: firmware.md:657.
 - UNIT-5.7 живые проверки HB-BOOT-02/04/05, HB-HW-01/02, HB-SB-01, загрузка UKI.
 
 ## Ключевые факты (не повторять ошибки)
@@ -66,4 +72,4 @@ UNIT-5.3 считается закрытым ТОЛЬКО после ok:true о�
 
 ## Репозиторий
 
-HEAD 82c284f, ~152 uncommitted — НЕ коммитить. BUILD_ROOT B=/home/penis/.pi-rust/native/tmp/hb-build; REL=$B/release; стенд $B/run/hardened; логи $B/logs. Прогресс UNIT-5: M2 (5.1/5.2 закрыты гейтами), M5 (5.3 закрыт гейтом ok:true), M6 (5.4 закрыт гейтом ok:true, job-012d8a38), M9 (5.5 закрыт гейтом ok:true, job-52085221), M11 (5.6 — следующий).
+HEAD (см. git log; последние: UNIT-5.1/5.2 M2 7b91b9c, UNIT-5.3/5.4/5.5 bf3e5d7, M11 UNIT-5.6 закрывается этим коммитом); после каждого гейта ok:true коммитить свои пути (правило владельца 21.12). BUILD_ROOT B=/home/penis/.pi-rust/native/tmp/hb-build; REL=$B/release; стенд $B/run/hardened; логи $B/logs. Прогресс UNIT-5: M2 (5.1/5.2 закрыты, 7b91b9c), M5 (5.3 закрыт, bf3e5d7), M6 (5.4 закрыт, bf3e5d7), M9 (5.5 закрыт, bf3e5d7), M11 (5.6 закрыт гейтом ok:true — коммитится сейчас; red-сценарии T-SB-1/6/7/8 → UNIT-5.7).

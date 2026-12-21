@@ -409,7 +409,8 @@ HB-BOOT-04/05, UKI-буфер; DERIVED: резервная GPT, каноника
 (ОБЯЗАТЕЛЬНО NULL-библиотека с CONSTRUCTOR в SecurityStubDxe, не отдельный DXE-драйвер —
 статическая таблица обработчиков DxeSecurityManagementLib.c:36/406-446), UNIT-5.5 M9
 (инвентарь release.py hardcoded 2 устройства — живой обход q35), UNIT-5.6 M11
-(KeyEnrollPhase VaultId=6 не определён в HbVaultFormat.hpp; порядок db,dbx,dbt,KEK,PK),
+(делегирован воркеру job-3faddf05 13:36; ключи байт-в-байт из манифеста, M2 сверяет
+NVRAM с manifest.Key; путь записи — решение воркера, гейт после отчёта),
 UNIT-5.7 живые проверки HB-BOOT-02/04/05, HB-HW-01/02, HB-SB-01, загрузка UKI.**
 
 ## UNIT-5.3 (M5BootGuard) — закрыт гейтом (21.12.2026): implementation-critic ok:true, class:none
@@ -483,8 +484,9 @@ LoadImage с полным device path, возврат → HB-BOOT-05; BootNext �
 **UNIT-5.3 закрыт гейтом. Далее: UNIT-5.4 M6ImageGate (ОБЯЗАТЕЛЬНО NULL-библиотека
 с CONSTRUCTOR в SecurityStubDxe, не отдельный DXE-драйвер — статическая таблица
 обработчиков DxeSecurityManagementLib.c:36/406-446), UNIT-5.5 M9 (инвентарь
-release.py hardcoded 2 устройства — живой обход q35), UNIT-5.6 M11 (KeyEnrollPhase
-VaultId=6 не определён в HbVaultFormat.hpp; порядок db,dbx,dbt,KEK,PK), UNIT-5.7
+release.py hardcoded 2 устройства — живой обход q35), UNIT-5.6 M11 (делегирован
+воркеру job-3faddf05 13:36; ключи байт-в-байт из манифеста, M2 сверяет NVRAM с
+manifest.Key; путь записи — решение воркера, гейт после отчёта), UNIT-5.7
 живые проверки HB-BOOT-02/04/05, HB-HW-01/02, HB-SB-01, загрузка UKI.**
 
 **DERIVED (задокументировано в коде/отчёте воркера):** резервная GPT сверяется с
@@ -649,6 +651,34 @@ HB-BOOT-02 M6 выдаёт после валидной подписи при н�
 **Не проверено вживую:** сам путь LoadImage UKI и отказ M6 по дайджесту/подписи —
 M5 BootUki не вызывается до UNIT-5.7 (см. HANDOFF).
 **Итог:** гейт закрыт — ok:true, class:none (job-012d8a38, 21.12.2026 12:12, см. выше).
+
+## UNIT-5.6 (M11 KeyEnrollDxe) — закрыт гейтом (21.12.2026): implementation-critic ok:true, class:none
+
+**Гейт (job-536949bd, subq-savant, TASK-u5-6-gate.md): ok:true, class:none** на
+HEAD 7b91b9c с незакоммиченной поставкой. Критик проверил вживую в своей сессии:
+- host-тесты: `test.py --suite m11keyenrolldxe` 18/18 TEST-OK; `--suite all` TEST-OK.
+- packaging: HB-DXE-CAPACITY required=83 capacity=128, HB-DXE-MAP OK ranges=81,
+  HB-PACK-OK compact=3440640, BUILD-OK; diag: BUILD-OK diag=1, required=80, GUID M11
+  в DXEFVdiag отсутствует (M11 только HB_DIAG_BUILD==FALSE — контракт D23 соблюдён).
+- live (свежий varstore+TPM): HB-E2E-OK phase=bds; первый старт SetupMode=1 → зачисление
+  ровно в порядке db→dbx→dbt→KEK→PK → «M11: зачисление завершено» → один ResetSystem(Cold);
+  второй старт SetupMode=0/SecureBoot=1/SecureBootEnable=1 → «зачисление не требуется» →
+  M2 «политика NVRAM совпадают с выпуском» (KeyEquals — байт-в-байт после EnrollFromInput)
+  → M5/M6/M9 целы → HB-HALT ×0, QEMU/swtpm не остались.
+- контракт по коду: фаза LE uint32 M11↔M2 совместима (нет/0→Absent, 1→Started, иное/
+  неверная длина→Completed, fail closed); запись «начато» до ключей, «завершено» после
+  сверки PK; перечитывание каждой записанной переменной; один сброс; ошибка чтения TPM
+  → зачисление исключается.
+- **Замечания для UNIT-5.7 (не блокируют):** (а) Phase::Completed+SetupMode=1 — M11
+  даёт HB-SB-01 (0x8C) в DXE раньше BDS, T-SB-6 ждёт HB-NVR-04 от M2 — расхождение
+  двух первоисточников (архитектура: halt; T-SB-6: skip), решать в 5.7; (б) инъекция
+  `sb-kek-write` читается только в HB_DIAG_BUILD, а M11 в diag не входит — для T-SB-8
+  нужен другой способ сбоя записи KEK.
+
+**Итог UNIT-5.6:** закрыт. Реализован и живьём доказан полный основной путь Secure
+Boot-зачисления: манифестные ключи → NVRAM (байт-в-байт) → SetupMode 1→0 → SecureBoot
+включается штатно (AuthVariableLib UpdatePlatformMode при authenticated write PK) →
+M2 сверяет политику → BDS. Red-сценарии T-SB-1/6/7/8 — UNIT-5.7.
 
 ## Состав образа и сборка
 

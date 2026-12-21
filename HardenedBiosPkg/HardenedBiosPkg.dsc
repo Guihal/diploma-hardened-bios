@@ -17,6 +17,7 @@
 
 [LibraryClasses]
   HbManifestLib|HardenedBiosPkg/Library/HbManifestLib/HbManifestLib.inf
+  HbReleaseSpecLib|HardenedBiosPkg/Library/HbReleaseSpecLib/HbReleaseSpecLib.inf
   HbCryptoLib|HardenedBiosPkg/Library/HbCryptoLib/HbCryptoLib.inf
 
 [LibraryClasses.common.HOST_APPLICATION]
@@ -37,3 +38,9 @@
   HardenedBiosPkg/Test/HostTests/SecureStore/SecureStoreHostTest.inf
   HardenedBiosPkg/Test/HostTests/Sec/SecHostTest.inf
   HardenedBiosPkg/Test/HostTests/Journal/JournalHostTest.inf
+  HardenedBiosPkg/Test/HostTests/Lockout/LockoutHostTest.inf
+  HardenedBiosPkg/Test/HostTests/DxeIntegrity/DxeIntegrityHostTest.inf
+  HardenedBiosPkg/Test/HostTests/BootGuard/BootGuardHostTest.inf
+  HardenedBiosPkg/Test/HostTests/M6ImageGate/M6ImageGateHostTest.inf
+  HardenedBiosPkg/Test/HostTests/M9InventoryGuard/M9InventoryGuardHostTest.inf
+  HardenedBiosPkg/Test/HostTests/M11KeyEnrollDxe/M11KeyEnrollDxeHostTest.inf

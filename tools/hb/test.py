@@ -14,7 +14,7 @@ import os
 import subprocess
 import sys
 
-import build
+import edk_build
 import config
 
 SUITES = {
@@ -24,22 +24,25 @@ SUITES = {
     "securestore": ["SecureStoreHostTest"],
     "sec": ["SecHostTest"],
     "journal": ["JournalHostTest"],
+    "lockout": ["LockoutHostTest"],
+    "dxeintegrity": ["DxeIntegrityHostTest"],
+    "bootguard": ["BootGuardHostTest"],
+    "m6imagegate": ["M6ImageGateHostTest"],
+    "m9inventoryguard": ["M9InventoryGuardHostTest"],
+    "m11keyenrolldxe": ["M11KeyEnrollDxeHostTest"],
     "all": None,
 }
 
 
-def _host_binaries(edk2):
-    root = edk2 / "Build" / "HardenedBiosPkg" / f"NOOPT_{config.TOOL_CHAIN}" / "X64"
-    return [path for path in root.rglob("*") if path.is_file() and os.access(path, os.X_OK)
-            and path.suffix == "" and path.read_bytes()[:4] == b"\x7fELF"]
-
-
 def _run_host_tests(names, edk2):
-    binaries = _host_binaries(edk2)
-    if names is not None:
-        binaries = [path for path in binaries if any(path.name.startswith(name) for name in names)]
-    if not binaries:
-        print("TEST-FAIL не найден исполняемый host-тест после сборки")
+    # Неполная сборка не должна превращать --suite all в успешный запуск одного теста.
+    root = edk2 / "Build" / "HardenedBiosPkg" / f"NOOPT_{config.TOOL_CHAIN}" / "X64"
+    if names is None:
+        names = [name for suite in SUITES.values() if suite for name in suite]
+    binaries = [root / name for name in names]
+    missing = [path.name for path in binaries if not path.is_file() or not os.access(path, os.X_OK)]
+    if not binaries or missing:
+        print(f"TEST-FAIL отсутствуют исполняемые host-тесты: {missing}")
         return 1
     failed = 0
     for binary in binaries:
@@ -47,7 +50,7 @@ def _run_host_tests(names, edk2):
         result = subprocess.run([str(binary)], capture_output=True, text=True, errors="replace")
         sys.stdout.write(result.stdout)
         sys.stderr.write(result.stderr)
-        if result.returncode != 0 or "FAILED" in result.stdout:
+        if result.returncode != 0 or "FAILED" in result.stdout or "FAILED" in result.stderr:
             print(f"TEST-FAIL {binary.name} rc={result.returncode}")
             failed += 1
         else:
@@ -62,20 +65,10 @@ def main(argv):
     args = parser.parse_args(argv)
 
     try:
-        edk2 = build._prepare_workspace("hardened", False)
-        build._apply_patches(edk2)
+        edk2 = edk_build.prepare("hardened", args.jobs)
     except (OSError, subprocess.CalledProcessError) as error:
         print(f"TEST-FAIL подготовка: {error}")
         return 1
-
-    if not (edk2 / "BaseTools" / "Source" / "C" / "bin" / "GenFw").exists():
-        try:
-            build._run(["make", "-C", "BaseTools", "-j", str(args.jobs)], cwd=edk2)
-        except subprocess.CalledProcessError:
-            print("TEST-FAIL BaseTools не собрались")
-            return 1
-    if not (edk2 / "Conf" / "tools_def.txt").exists():
-        build._run(["bash", "-c", "source edksetup.sh BaseTools"], cwd=edk2)
 
     arguments = [
         sys.executable, "BaseTools/Source/Python/build/build.py",
@@ -83,7 +76,7 @@ def main(argv):
         "-p", "HardenedBiosPkg/HardenedBiosPkg.dsc", "-n", str(args.jobs),
     ]
     log_path = config.BUILD_ROOT / "logs" / f"hosttest-{args.suite}.log"
-    if build._run_build(edk2, arguments, log_path) != 0:
+    if edk_build.run_build(edk2, arguments, log_path) != 0:
         print("TEST-FAIL сборка host-тестов")
         return 1
     code = _run_host_tests(SUITES[args.suite], edk2)
@@ -93,4 +86,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(edk_build.exclusive(main, sys.argv[1:]))

@@ -1,0 +1,68 @@
+##
+# M11 KeyEnrollDxe: зачисление ключей Secure Boot из манифеста выпуска.
+#
+# Единственный владелец зачисления PK/KEK/db/dbt/dbx (docs/architecture.md
+# #modules, #secureboot, D23). Ядро M11KeyEnrollCore.cpp общее с host-тестами.
+#
+# Depex исключает зачисление без хранилища M10 (фаза зачисления читается
+# только из TPM NV) и без служб переменных и сброса платформы.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = M11KeyEnrollDxe
+  FILE_GUID      = eb130f4f-bdf3-496b-b889-3caeb4e39159
+  MODULE_TYPE    = DXE_DRIVER
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = M11KeyEnrollEntry
+
+[Sources]
+  M11KeyEnrollCore.hpp
+  M11KeyEnrollCore.cpp
+  M11KeyEnrollDxe.cpp
+  ../../Library/HbSecManifestCheck/SecManifest.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  SecurityPkg/SecurityPkg.dec
+  OvmfPkg/OvmfPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MemoryAllocationLib
+  PcdLib
+  SecureBootVariableLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiRuntimeServicesTableLib
+  HbCryptoLib
+  HbManifestLib
+  HbTcgHaltLib
+
+[FixedPcd]
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfFdBaseAddress
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfFirmwareFdSize
+  gHbTokenSpaceGuid.PcdHbSecFvOffset
+  gHbTokenSpaceGuid.PcdHbSecFvSize
+
+[Guids]
+  gEfiGlobalVariableGuid        ## CONSUMES  ## Variable:L"SetupMode", L"PK", L"KEK"
+  gEfiImageSecurityDatabaseGuid ## CONSUMES  ## Variable:L"db", L"dbt", L"dbx"
+
+[Protocols]
+  gEfiVariableArchProtocolGuid       ## CONSUMES
+  gEfiVariableWriteArchProtocolGuid  ## CONSUMES
+  gEfiResetArchProtocolGuid          ## CONSUMES
+  gHbSecureStoreProtocolGuid         ## CONSUMES
+
+[BuildOptions]
+  # Виртуальные интерфейсы; RTTI и исключения в изделии отключены.
+  GCC:*_*_*_CXX_FLAGS = -fno-rtti -fno-exceptions
+
+[Depex]
+  gEfiVariableArchProtocolGuid AND gEfiVariableWriteArchProtocolGuid AND
+  gEfiResetArchProtocolGuid AND gHbSecureStoreProtocolGuid

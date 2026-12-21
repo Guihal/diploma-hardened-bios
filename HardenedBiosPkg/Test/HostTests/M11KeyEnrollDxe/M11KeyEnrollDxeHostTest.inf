@@ -1,0 +1,29 @@
+##
+# Host-тесты ядра M11 KeyEnrollDxe: решение о зачислении ключей Secure Boot.
+# Собирается и исполняется tools/hb/test.py --suite m11keyenrolldxe.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = M11KeyEnrollDxeHostTest
+  FILE_GUID      = 4c7e9b2f-1a63-4d58-9e07-8b5f2c1d6a34
+  MODULE_TYPE    = HOST_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = UefiTestMain
+
+[Sources]
+  M11KeyEnrollDxeHostTest.cpp
+  M11KeyEnrollTests.hpp
+  ../../../Modules/M11KeyEnrollDxe/M11KeyEnrollCore.cpp
+  ../../../Modules/M11KeyEnrollDxe/M11KeyEnrollCore.hpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  UnitTestFrameworkPkg/UnitTestFrameworkPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  UnitTestLib
+  HbCryptoLib

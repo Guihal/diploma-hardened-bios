@@ -13,10 +13,19 @@
 [Сборка, стенд и границы доверия](firmware.md)
 
 ## Unresolved
-- **UNIT-5.6 (M11 KeyEnrollDxe) делегирован воркеру (21.12.2026 13:36):** job-3faddf05
-  (task, subq-savant, TASK-u5-6-m11-keyenroll.md). Ключи — байт-в-байт из манифеста (M2
-  сверяет NVRAM с manifest.Key); путь записи ключей (прямой SetVariable vs *Default-цепочка)
-  — решается воркером с доказательством идентичности. Гейт — после отчёта.
+- **UNIT-5.6 (M11 KeyEnrollDxe) закрыт гейтом (21.12.2026):** implementation-critic
+  ok:true, class:none (job-536949bd, subq-savant). Реализация: DXE_DRIVER зачисления
+  ключей Secure Boot из манифеста — единственный владелец зачисления (D23); путь
+  записи EnrollFromInput (time-based EFI_VARIABLE_AUTHENTICATION_2 → SetVariable,
+  payload сохраняется дословно — байт-в-байт = манифестный ESL); порядок db→dbx→dbt→
+  KEK→PK, фаза 1=начато/2=завершено в M10 VaultId::KeyEnrollPhase (M2-совместимая);
+  ResetSystem(Cold) после сверки PK; отказы HB-SB-01/POST 0x8C; «не чистая платформа»
+  → skip (код M2). Host-тесты 18/18, suite=all OK; packaging required=83/ranges=81/
+  HB-PACK-OK/BUILD-OK; diag — M11 отсутствует (required=80). Live (свежий varstore):
+  зачисление+перезагрузка → SetupMode=0/SecureBoot=1 → M2 политика совпала → BDS,
+  HB-HALT ×0. Red-сценарии T-SB-1/6/7/8 → UNIT-5.7; замечания гейта: (а) T-SB-6
+  конфликт источников (halt M11 vs HB-NVR-04 M2) — решить в 5.7; (б) крюк sb-kek-write
+  недостижим вdiag-сборке — для T-SB-8 нужен другой способ сбоя. Details: firmware.md:657.
 - **UNIT-5.5 (M9 InventoryGuard) закрыт гейтом (21.12.2026):** implementation-critic ok:true,
   class:none (job-52085221, subq-savant). Реализация: DXE_DRIVER с протоколом
   HB_INVENTORY_GUARD, вызов из M5 до GPT/ESP (T-HW-2); PCI-мультимножество + DiskGUID GPT
