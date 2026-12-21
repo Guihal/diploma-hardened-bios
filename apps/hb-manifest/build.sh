@@ -11,4 +11,8 @@ exec g++ -std=c++20 -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti \
   "$root/HardenedBiosPkg/Library/HbManifestLib/HbErrors.cpp" \
   "$root/HardenedBiosPkg/Library/HbManifestLib/HbEventCatalog.cpp" \
   "$root/HardenedBiosPkg/Library/HbManifestLib/HbManifest.cpp" \
+  "$root/HardenedBiosPkg/Library/HbManifestLib/ManifestWriter.cpp" \
+  "$root/HardenedBiosPkg/Library/HbReleaseSpecLib/HbReleaseSpec.cpp" \
+  "$root/HardenedBiosPkg/Library/HbReleaseSpecLib/ReleaseSpecTables.cpp" \
+  "$root/HardenedBiosPkg/Library/HbReleaseSpecLib/ReleaseSpecValues.cpp" \
   -o "$outdir/hb-manifest"

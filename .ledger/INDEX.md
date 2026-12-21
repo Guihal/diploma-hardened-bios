@@ -13,6 +13,14 @@
 [Сборка, стенд и границы доверия](firmware.md)
 
 ## Unresolved
+- **Host-test INF/исходники согласованы, остаток (21.12.2026, изолированная сборка fresh extract):**
+  JournalHostTest.cpp теперь включает все 6 .cpp ядра журнала (владелец — cpp, INF без дублей),
+  SecHostTest.inf перечисляет GuidedSection.cpp и SecManifest.cpp. Компиляция и линковка
+  всех host-тестов проходят. **Остаток:** (1) ManifestHostTest.cpp:175 — устаревшее ожидание
+  `sizeof(Manifest)==26992`, фактический ABI v2 даёт 43120 (= реальный размер HbManifest.bin в
+  сборке 43120 Б); (2) SecHostTest — AddressSanitizer heap-buffer-overflow в
+  SecHostTest.cpp:116 (AppendFile), реальный дефект фикстуры. Не закрыто в этом проходе:
+  возврат к UNIT-5.7.
 - **UNIT-5.6 (M11 KeyEnrollDxe) закрыт гейтом (21.12.2026):** implementation-critic
   ok:true, class:none (job-536949bd, subq-savant). Реализация: DXE_DRIVER зачисления
   ключей Secure Boot из манифеста — единственный владелец зачисления (D23); путь

@@ -44,6 +44,11 @@ PROFILES = {
 TOOL_CHAIN = "GCC"
 TARGET = "DEBUG"
 
+# Итерации PBKDF2-HMAC-SHA256 для секрета выпуска. Совпадает с
+# kAuthPbkdf2Iterations (HardenedBiosPkg/Include/HbAuthPolicyBounds.hpp) и
+# используется release.py и diagnostic.py.
+PBKDF2_ITERATIONS = 600000
+
 # Инструменты, без которых не воспроизводится ни сборка, ни стенд.
 REQUIRED_TOOLS = (
     "gcc",

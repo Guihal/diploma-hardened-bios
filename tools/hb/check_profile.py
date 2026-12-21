@@ -22,8 +22,12 @@ FV_SIGNATURE = b"_FVH"
 FILE_ERASED = 0xFF
 
 
-def _ffs_guids(fv_path):
-    """GUID всех FFS-файлов тома в порядке следования."""
+def ffs_files(fv_path):
+    """(смещение, длина, GUID) каждого FFS-файла тома в порядке следования.
+
+    Один обход на всех потребителей: check_profile сверяет GUID, release.py
+    снимает диапазоны DXEFV для карты манифеста.
+    """
     data = fv_path.read_bytes()
     if len(data) < 0x48 or data[40:44] != FV_SIGNATURE:
         raise ValueError(f"{fv_path}: не FV (нет сигнатуры _FVH)")
@@ -34,7 +38,7 @@ def _ffs_guids(fv_path):
         ext_size = struct.unpack_from("<I", data, ext_offset + 16)[0]
         start = max(start, ext_offset + ext_size)
     fv_length = struct.unpack_from("<Q", data, 0x20)[0]
-    guids = []
+    files = []
     offset = (start + 7) & ~7
     while offset + FFS_HEADER_SIZE <= min(fv_length, len(data)):
         name = data[offset:offset + 16]
@@ -43,9 +47,14 @@ def _ffs_guids(fv_path):
         size = int.from_bytes(data[offset + 20:offset + 23], "little")
         if size < FFS_HEADER_SIZE:
             raise ValueError(f"{fv_path}: нулевой размер FFS на смещении {offset}")
-        guids.append(name.hex())
+        files.append((offset, size, name.hex()))
         offset = (offset + size + 7) & ~7
-    return guids
+    return files
+
+
+def _ffs_guids(fv_path):
+    """GUID всех FFS-файлов тома в порядке следования."""
+    return [guid for _offset, _size, guid in ffs_files(fv_path)]
 
 
 def _inf_guid(inf_path):

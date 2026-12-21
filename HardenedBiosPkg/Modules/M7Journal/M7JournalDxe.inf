@@ -15,6 +15,10 @@
   M7JournalDxe.cpp
   ../../Library/HbJournalCore/HbJournalFormat.cpp
   ../../Library/HbJournalCore/HbJournalCore.cpp
+  ../../Library/HbJournalCore/JournalCommit.cpp
+  ../../Library/HbJournalCore/JournalFields.cpp
+  ../../Library/HbJournalCore/JournalSnapshot.cpp
+  ../../Library/HbJournalCore/JournalWindow.cpp
 
 [Packages]
   MdePkg/MdePkg.dec

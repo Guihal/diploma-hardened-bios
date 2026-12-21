@@ -886,6 +886,7 @@
 !if $(SECURE_BOOT_ENABLE) == TRUE
       NULL|SecurityPkg/Library/DxeImageVerificationLib/DxeImageVerificationLib.inf
 !endif
+!include HardenedBiosPkg/Platform/Components/M6ImageGate.dsc.inc
 !include OvmfPkg/Include/Dsc/OvmfTpmSecurityStub.dsc.inc
   }
 
@@ -1193,7 +1194,6 @@
 !include HardenedBiosPkg/Platform/Components/M3AuthProvider.dsc.inc
 !include HardenedBiosPkg/Platform/Components/M4Lockout.dsc.inc
 !include HardenedBiosPkg/Platform/Components/M5BootGuard.dsc.inc
-!include HardenedBiosPkg/Platform/Components/M6ImageGate.dsc.inc
 !include HardenedBiosPkg/Platform/Components/M7Journal.dsc.inc
 !include HardenedBiosPkg/Platform/Components/M8Crypto.dsc.inc
 !include HardenedBiosPkg/Platform/Components/M9InventoryGuard.dsc.inc
