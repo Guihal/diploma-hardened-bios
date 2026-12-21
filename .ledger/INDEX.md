@@ -13,6 +13,21 @@
 [Сборка, стенд и границы доверия](firmware.md)
 
 ## Unresolved
+- **U12 (21.12.2026): состояние и решения.** Доставлено в рабочем дереве (не закоммичено): M3 boot-auth
+  (AuthBoot.cpp, HB_AUTH_BOOT, патч 0007), M5 нормализация UKI-пути, diag-правки (M10PowerCut,
+  [FD.HB_DIAG*]), harness (HB-INIT-READY, пароль, --preserve для provision, serial.log, Shift).
+  Владельцы правок: воркер job-b0f4397d (M3/BDS/harness-ядро); оператор/MAIN (M5-нормализация,
+  M10PowerCut, FDF diag, критерий harness, provision --preserve, DEBUG статуса в 0003).
+  Живое подтверждение на чистой цепочке: пароль → M6 (15090976 байт) → ядро → HB-INIT-READY
+  (HB-BOOT-OBSERVED boot); неверный пароль → M3-BOOT-RETRY, ОС не грузится.
+  Решения (DERIVED, владелец недоступен, ask истёк): (1) под Lockdown Tab переключает роль
+  user↔admin, F9 запрещён — основание docs/architecture.md #lockout «может сменить роль»,
+  «Администратор сохраняет возможность входа с задержкой»; прежняя строка брифа «никаких
+  горячих клавиш» не является требованием владельца; (2) diag-правки остаются в цикле с живой
+  проверкой --crash-during-write (воспроизведённый дефект сборки diag, правило 88/81).
+  Остаток: M5 Seal перед StartImage (Export M7 с предупреждением при сбое копии → Lock M10,
+  отказ Lock/основной записи запрещает запуск); live-негативы 5.7 (HB-BOOT-02/04/05, HB-HW-01/02,
+  HB-SB-01); вход администратора; T-SB-6 (конфликт источников) и Depex M7 — ждут решения владельца.
 - **U12 (послеаутентификационный конвейер BDS) делегирован (21.12.2026):** job-b0f4397d
   (task, subq-savant, TASK-u5-8-u12-continuation.md). Цель: в PlatformBootManagerAfterConsole
   после M2 — вход M3 (один скрытый пароль), при успехе BootGuard->BootUki() (M5: UKI из ESP →
