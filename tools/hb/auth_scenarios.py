@@ -28,7 +28,8 @@ def _auth_config(script, keys=None, release_secret=None, user_password=None, adm
 
 
 def _auth_script(profile, pcr_banks, timeout, script, marker, keys=None, release_secret=None,
-                 user_password=None, admin_password=None, role=None, target=None, code=None):
+                 user_password=None, admin_password=None, role=None, target=None, code=None,
+                 preserve=None):
     fw_cfg = _auth_config(script, keys=keys, release_secret=release_secret,
                           user_password=user_password, admin_password=admin_password,
                           role=role, target=target)
@@ -37,7 +38,10 @@ def _auth_script(profile, pcr_banks, timeout, script, marker, keys=None, release
     prepared = script in ("reset", "change", "unlock", "end-session")
     if prepared and script_auth_provision(profile, pcr_banks, timeout, code=code):
         return 1
-    with Stand(profile, preserve=prepared, pcr_banks=pcr_banks, fw_cfg=fw_cfg, code=code) as stand:
+    # preserve=True: провижининг на уже сохранённом стенде (например, после
+    # зачисления ключей Secure Boot модулем M11), без стирания TPM/VARS.
+    keep = prepared if preserve is None else preserve
+    with Stand(profile, preserve=keep, pcr_banks=pcr_banks, fw_cfg=fw_cfg, code=code) as stand:
         line, _ = wait_marker(stand, f"^(?:{marker}|AUTH-PROVISION-FAIL.*)$", timeout)
         print(line)
         failed = any(tag in line for tag in ("FAIL", "LOCKOUT", "HB-AUTH-"))
@@ -62,12 +66,17 @@ def script_auth_login(profile, pcr_banks, timeout, keys=None, release_secret=Non
         user_password=user, admin_password=admin, role=role, code=code)
 
 
-def script_auth_provision(profile, pcr_banks, timeout, keys=None, release_secret=None, code=None):
-    """Первичная настройка ролей по секрету выпуска."""
+def script_auth_provision(profile, pcr_banks, timeout, keys=None, release_secret=None, code=None,
+                          preserve=False):
+    """Первичная настройка ролей по секрету выпуска.
+
+    preserve=True работает на сохранённом стенде (TPM/VARS прошлого прогона),
+    не стирая уже зачисленные ключи Secure Boot.
+    """
     passwords = keys if keys is not None else f"{DIAG_USER_PASSWORD}|{DIAG_ADMIN_PASSWORD}"
     return _auth_script(profile, pcr_banks, timeout, "provision",
                         r"AUTH-PROVISION-(?:OK|FAIL.*)", keys=passwords,
-                        release_secret=release_secret, code=code)
+                        release_secret=release_secret, code=code, preserve=preserve)
 
 
 def script_auth_reset(profile, pcr_banks, timeout, release_secret=None, code=None):

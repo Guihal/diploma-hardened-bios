@@ -51,12 +51,32 @@ class FakeIo final : public IAuthCredentialIo {
   struct Input {
     std::string text;
     AuthStatus status;
+    bool switchRole = false; // Tab: роль меняется, ввод отклоняется
   };
   std::vector<Input> inputs;
   std::size_t next = 0;
   int delays = 0;
   int delaysAtPrompt = 0;
   bool cancelDelay = false;
+  bool loginMode = false;
+  bool lockdownMode = false;
+  AuthRole active = AuthRole::User;
+  AuthStatus feedback = AuthStatus::Success;
+
+  void SetPromptMode(bool login, bool lockdown) override
+  {
+    loginMode = login;
+    lockdownMode = lockdown;
+  }
+
+  void SetFeedback(AuthStatus status) override { feedback = status; }
+
+  AuthRole LoginRole(AuthRole fallback) override { return loginMode ? active : fallback; }
+
+  void SwitchLoginRole() override
+  {
+    if (loginMode) active = active == AuthRole::User ? AuthRole::SecurityAdmin : AuthRole::User;
+  }
 
   AuthStatus ReadSecret(AuthRole role, std::uint8_t* out, std::size_t max,
                         std::size_t& outLength) override
@@ -68,6 +88,9 @@ class FakeIo final : public IAuthCredentialIo {
       return AuthStatus::IdleTimeout;
     }
     const Input& input = inputs[next++];
+    if (input.switchRole) {
+      active = active == AuthRole::User ? AuthRole::SecurityAdmin : AuthRole::User;
+    }
     if (input.status != AuthStatus::Success) {
       return input.status;
     }

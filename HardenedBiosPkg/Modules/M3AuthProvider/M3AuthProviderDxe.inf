@@ -17,6 +17,7 @@
   HbAuthCore.cpp
   AuthPolicy.cpp
   AuthLogin.cpp
+  AuthBoot.cpp
   AuthProvision.cpp
   AuthAdmin.cpp
   ../../Library/HbSecManifestCheck/HbSecCheckCore.cpp
@@ -48,6 +49,7 @@
   HbCryptoLib
   HbLockoutCoreLib
   HbManifestLib
+  HbTcgHaltLib
 
 [FixedPcd]
   gUefiOvmfPkgTokenSpaceGuid.PcdOvmfFdBaseAddress

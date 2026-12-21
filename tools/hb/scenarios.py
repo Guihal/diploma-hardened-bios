@@ -97,7 +97,8 @@ def run(args):
         return auth.script_auth_login(*common, args.keys, args.release_secret, args.user_password,
                                       args.admin_password, args.role, args.code)
     if args.script == "auth-provision":
-        return auth.script_auth_provision(*common, args.keys, args.release_secret, args.code)
+        return auth.script_auth_provision(*common, args.keys, args.release_secret, args.code,
+                                          args.preserve)
     if args.script == "auth-reset":
         return auth.script_auth_reset(*common, args.release_secret, args.code)
     if args.script == "auth-change":

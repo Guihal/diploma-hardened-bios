@@ -72,6 +72,38 @@ def disk_without_uki(source):
     return target
 
 
+def disk_with_tampered_uki(source):
+    """Копия образа диска в tmp с изменённым содержимым UKI.
+
+    Отрицательная проверка M6/T-BOOT-3: состав ESP тот же (имя и размер
+    файла), но дайджест UKI не совпадает с манифестом → HB-BOOT-02 (post 0x8A).
+    Портится PE CheckSum (e_lfanew + 88): он вне Authenticode-хеша, поэтому
+    подпись остаётся валидной и образ проходит DxeImageVerification, а
+    несовпадение дайджеста с манифестом ловит именно M6.
+    """
+    if shutil.which("mcopy") is None or shutil.which("mtype") is None:
+        raise RuntimeError("mcopy/mtype (mtools) не установлен")
+    target = _inject_copy(source, "hb-disk-tampered-uki.raw")
+    tampered = target.parent / "hb-linux-tampered.efi"
+    with open(tampered, "wb") as out:
+        subprocess.run(["mtype", "-i", f"{target}@@{_ESP_OFFSET}", f"::{_UKI_PATH}"],
+                       check=True, stdout=out, timeout=60)
+    data = bytearray(tampered.read_bytes())
+    if len(data) < 0x40:
+        raise RuntimeError("UKI слишком мал")
+    e_lfanew = int.from_bytes(data[0x3C:0x40], "little")
+    checksum = e_lfanew + 88
+    if checksum + 4 > len(data):
+        raise RuntimeError("PE CheckSum вне образа UKI")
+    value = int.from_bytes(data[checksum:checksum + 4], "little")
+    data[checksum:checksum + 4] = ((value + 1) & 0xFFFFFFFF).to_bytes(4, "little")
+    tampered.write_bytes(data)
+    subprocess.run(["mcopy", "-o", "-i", f"{target}@@{_ESP_OFFSET}", str(tampered),
+                    f"::{_UKI_PATH}"], check=True, capture_output=True, timeout=60)
+    tampered.unlink()
+    return target
+
+
 def _rewrite_gpt_header(stream, lba, disk_guid):
     stream.seek(lba * _SECTOR_SIZE)
     header = bytearray(stream.read(_SECTOR_SIZE))
@@ -163,6 +195,7 @@ class Stand:
         self.work = config.run_dir(profile)
         self.tpm_dir = self.work / "tpm"
         self.debug_log = self.work / "debug.log"
+        self.serial_log = self.work / "serial.log"
         self.console = self.work / "console.ppm"
         self.qemu = None
         self.swtpm = None
@@ -183,7 +216,7 @@ class Stand:
             if not (self.work / "HB_VARS.fd").is_file() or not self.tpm_dir.is_dir():
                 raise RuntimeError("для повторной загрузки нужны сохранённые VARS и TPM")
             # Повторный старт после обрыва: TPM и образ переменных сохраняются.
-            for name in ("debug.log", "console.ppm", "qemu.err", "swtpm.err", "swtpm.log"):
+            for name in ("debug.log", "serial.log", "console.ppm", "qemu.err", "swtpm.err", "swtpm.log"):
                 (self.work / name).unlink(missing_ok=True)
         else:
             shutil.rmtree(self.work, ignore_errors=True)
@@ -234,7 +267,7 @@ class Stand:
             qemu += ["-fw_cfg", f"name={name},string={value}"]
         # До первого исполнения проверяем фактические устройства, включая ROM по умолчанию.
         qemu += ["-S"]
-        qemu += ["-display", "none", *VGA_ARGS, "-net", "none", "-monitor", "none", "-serial", "none",
+        qemu += ["-display", "none", *VGA_ARGS, "-net", "none", "-monitor", "none", "-serial", f"file:{self.work / 'serial.log'}",
                  "-qmp", f"unix:{self.work / 'qmp.sock'},server=on,wait=off",
                  "-debugcon", f"file:{self.debug_log}", "-global", "isa-debugcon.iobase=0x402"]
         self.qemu = subprocess.Popen(qemu, stdout=self.qemu_err, stderr=self.qemu_err)

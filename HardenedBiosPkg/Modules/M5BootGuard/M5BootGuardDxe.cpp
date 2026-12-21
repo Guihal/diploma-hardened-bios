@@ -29,6 +29,9 @@ extern "C" {
 #include <Protocol/HbBootGuard.h>
 }
 
+#include <HbJournalCore.hpp>
+#include <HbSecureStore.hpp>
+
 namespace hb::m5 {
 namespace {
 
@@ -52,6 +55,13 @@ void DeleteLoadOptions(EFI_BOOT_MANAGER_LOAD_OPTION_TYPE type)
     EfiBootManagerDeleteLoadOptionVariable(options[i].OptionNumber, type);
   }
   EfiBootManagerFreeLoadOptions(options, count);
+}
+
+EFI_GUID GuidFromBytes(const std::uint8_t (&bytes)[16])
+{
+  EFI_GUID guid;
+  CopyMem(&guid, bytes, sizeof(guid));
+  return guid;
 }
 
 bool AsciiToUnicode(const char* text, CHAR16* out, std::size_t capacity)
@@ -207,6 +217,13 @@ EFI_FILE_PROTOCOL* OpenUki(Context& context, CHAR16* path)
   if (context.EspRoot == nullptr || !AsciiToUnicode(context.UkiPath, path, kMaxManifestPath)) {
     Halt(kPostBootUki, HbError::BootUkiMissing, "no-esp");
   }
+  // Манифест хранит канонический путь с прямыми слэшами, файловый протокол
+  // FAT - только с обратными: '/' -> '\' на границе файловой системы.
+  for (CHAR16* p = path; *p != 0; ++p) {
+    if (*p == L'/') {
+      *p = L'\\';
+    }
+  }
   EFI_FILE_PROTOCOL* file = nullptr;
   if (EFI_ERROR(context.EspRoot->Open(context.EspRoot, &file, path, EFI_FILE_MODE_READ, 0)) ||
       file == nullptr) {
@@ -253,6 +270,40 @@ std::uint8_t* ReadUkiOnce(EFI_FILE_PROTOCOL* file, UINTN size)
   return buffer;
 }
 
+// Перед передачей управления ОС закрывается доверие: справочная копия журнала
+// (M7) пишется до закрытия доступа к хранилищу (M10). Сбой копии при исправном
+// основном журнале - предупреждение; сбой журнала или закрытия запрещает запуск.
+void SealBeforeStart()
+{
+  EFI_GUID journalGuid = GuidFromBytes(kJournalProtocolGuid.bytes);
+  JournalProtocol* journal = nullptr;
+  if (EFI_ERROR(gBS->LocateProtocol(&journalGuid, nullptr, (VOID**)&journal)) ||
+      journal == nullptr || journal->Signature != kJournalProtocolSignature ||
+      journal->Journal == nullptr) {
+    Halt(kPostBootUki, HbError::JournalCorrupt, "no-journal");
+  }
+  EFI_GUID storeGuid = GuidFromBytes(kSecureStoreProtocolGuid.bytes);
+  SecureStoreProtocol* store = nullptr;
+  if (EFI_ERROR(gBS->LocateProtocol(&storeGuid, nullptr, (VOID**)&store)) ||
+      store == nullptr || store->Signature != kSecureStoreProtocolSignature ||
+      store->Store == nullptr) {
+    Halt(kPostBootUki, HbError::TpmUnavailable, "no-store");
+  }
+
+  const HbResult<void> exported = journal->Journal->Export();
+  if (!exported) {
+    if (!journal->Journal->Verify()) {
+      Halt(kPostBootUki, HbError::JournalCorrupt, "export");
+    }
+    DEBUG((DEBUG_WARN, "M5-BOOT-SEAL export=%a journal=ok\n", HbErrorCode(exported.Error())));
+  }
+  const HbResult<void> locked = store->Store->Lock();
+  if (!locked) {
+    Halt(kPostBootUki, HbError::TpmUnavailable, "lock");
+  }
+  DEBUG((DEBUG_INFO, "M5-BOOT-SEAL export=%u lock=1\n", exported ? 1u : 0u));
+}
+
 EFI_STATUS EFIAPI BootUki(VOID)
 {
   Context& context = *mContext;
@@ -276,6 +327,7 @@ EFI_STATUS EFIAPI BootUki(VOID)
   if (EFI_ERROR(status) || image == nullptr) {
     Halt(kPostBootUki, HbError::BootUkiMissing, "load-image");
   }
+  SealBeforeStart();
   if (EFI_ERROR(gBS->StartImage(image, nullptr, nullptr))) {
     Halt(kPostBootUki, HbError::BootUkiMissing, "start-image");
   }

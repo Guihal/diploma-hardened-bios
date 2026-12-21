@@ -17,6 +17,7 @@
   ../../../Modules/M3AuthProvider/HbAuthCore.cpp
   ../../../Modules/M3AuthProvider/AuthPolicy.cpp
   ../../../Modules/M3AuthProvider/AuthLogin.cpp
+  ../../../Modules/M3AuthProvider/AuthBoot.cpp
   ../../../Modules/M3AuthProvider/AuthProvision.cpp
   ../../../Modules/M3AuthProvider/AuthAdmin.cpp
 

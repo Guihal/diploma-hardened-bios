@@ -1,0 +1,91 @@
+diff --git a/OvmfPkg/Include/Protocol/HbAuthBoot.h b/OvmfPkg/Include/Protocol/HbAuthBoot.h
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/OvmfPkg/Include/Protocol/HbAuthBoot.h
+@@ -0,0 +1,24 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++//
++// Auth boot M3: M3AuthProviderDxe устанавливает протокол при входе.
++// PlatformBootManagerAfterConsole вызывает BootLogin после проверок M2 и M5
++// и до запуска UKI: один скрытый ввод пароля за цикл, повтор по политике M4,
++// окончательный отказ запрещает загрузку ОС. При успехе M5 запускает UKI.
++// docs/architecture.md#auth, #modules, #pipeline.
++//
++#pragma once
++#define HB_AUTH_BOOT_GUID  {0x148f3d62,0xa577,0x0e4c,{0x9b,0x63,0x51,0xd8,0x2e,0x40,0xab,0x96}}
++#define HB_AUTH_BOOT_SIGNATURE  0x484241555448ULL
++//
++// POST-код M3 на стандартном порту 0x80. Заняты: 0x80 SEC, 0x81/0x83/0x84 TPM,
++// 0x85 M2, 0x86 журнал, 0x87 BDS-guard, 0x88/0x89 M5, 0x8A M6, 0x8B M9, 0x8C M11.
++//
++#define HB_POST_AUTH_BOOT  0x8D
++
++typedef BOOLEAN (EFIAPI *HB_AUTH_BOOT_LOGIN) (IN VOID *Service);
++
++typedef struct {
++  UINT64               Signature;
++  VOID                 *Service;
++  HB_AUTH_BOOT_LOGIN   BootLogin;
++} HB_AUTH_BOOT;
+diff --git a/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c b/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c
+--- a/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c
++++ b/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c
+@@ -13,6 +13,7 @@
+ #ifndef HB_DIAG_BUILD
+ #include <Protocol/HbBdsGuard.h>
+ #include <Protocol/HbBootGuard.h>
++#include <Protocol/HbAuthBoot.h>
+ #include <Library/IoLib.h>
+ #endif
+ #include <Guid/RootBridgesConnectedEventGroup.h>
+@@ -1800,6 +1801,49 @@
+       DEBUG ((DEBUG_ERROR, "HB-HALT post=0x%02x code=%a reason=%a\n", HB_POST_BOOT_GUARD, "HB-BOOT-01", "boot-guard"));
+       CpuDeadLoop ();
+     }
++
++    //
++    // U12: M3 authenticates here (the note above about BootUki described the
++    // state before the auth route existed). One hidden input per cycle; M4
++    // owns the delay and the lockout; M3 halts on a terminal refusal, so a
++    // FALSE return already forbids booting the OS.
++    //
++    {
++      EFI_GUID       AuthGuid = HB_AUTH_BOOT_GUID;
++      HB_AUTH_BOOT   *Auth = NULL;
++      EFI_STATUS     AuthStatus;
++
++      AuthStatus = gBS->LocateProtocol (&AuthGuid, NULL, (VOID **)&Auth);
++      if (!EFI_ERROR (AuthStatus) && ((Auth == NULL) || (Auth->BootLogin == NULL) ||
++                                     (Auth->Service == NULL))) {
++        AuthStatus = EFI_LOAD_ERROR;
++      }
++      if (EFI_ERROR (AuthStatus)) {
++        DEBUG ((DEBUG_ERROR, "HbAuthBoot: M3AuthProvider не найден (%r)\n", AuthStatus));
++        IoWrite8 (0x80, HB_POST_AUTH_BOOT);
++        DEBUG ((DEBUG_ERROR, "HB-HALT post=0x%02x code=%a reason=%a\n", HB_POST_AUTH_BOOT, "HB-AUTH-03", "auth-guard"));
++        CpuDeadLoop ();
++      }
++      DEBUG ((DEBUG_INFO, "HbAuthBoot: предзагрузочная аутентификация M3\n"));
++      if (!Auth->BootLogin (Auth->Service)) {
++        //
++        // M3 reports a refusal it already handled; never continue to the OS.
++        //
++        IoWrite8 (0x80, HB_POST_AUTH_BOOT);
++        DEBUG ((DEBUG_ERROR, "HB-HALT post=0x%02x code=%a reason=%a\n", HB_POST_AUTH_BOOT, "HB-AUTH-03", "auth-login"));
++        CpuDeadLoop ();
++      }
++    }
++
++    //
++    // Authenticated: the single UKI buffer is the only boot target. BootUki
++    // does not return (StartImage or halt), so this is the end of the route.
++    //
++    DEBUG ((DEBUG_INFO, "HbBootGuard: аутентификация пройдена, запуск UKI\n"));
++    BootGuard->BootUki ();
++    IoWrite8 (0x80, HB_POST_BOOT_UKI);
++    DEBUG ((DEBUG_ERROR, "HB-HALT post=0x%02x code=%a reason=%a\n", HB_POST_BOOT_UKI, "HB-BOOT-05", "uki-return"));
++    CpuDeadLoop ();
+     return;
+   }
+ #endif

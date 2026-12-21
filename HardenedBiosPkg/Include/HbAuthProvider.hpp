@@ -39,6 +39,9 @@ class IHardenedAuthProvider {
 class IAuthService : public IHardenedAuthProvider {
  public:
   virtual AuthStatus Login(AuthRole role) noexcept = 0;
+  /// Вход в BDS-конвейере: один скрытый ввод за цикл, повтор по политике M4.
+  /// Возвращает Success либо окончательный отказ (ОС не загружается).
+  virtual AuthStatus BootLogin() noexcept = 0;
   virtual AuthStatus Provision(const std::uint8_t* releaseSecret, std::size_t releaseLength,
                                const std::uint8_t* userPassword, std::size_t userLength,
                                const std::uint8_t* adminPassword, std::size_t adminLength) noexcept = 0;
@@ -71,6 +74,7 @@ class AuthCore final : public IAuthService {
                     std::size_t length) noexcept override;
 
   AuthStatus Login(AuthRole role) noexcept override;
+  AuthStatus BootLogin() noexcept override;
   AuthStatus Provision(const std::uint8_t* releaseSecret, std::size_t releaseLength,
                        const std::uint8_t* userPassword, std::size_t userLength,
                        const std::uint8_t* adminPassword, std::size_t adminLength) noexcept override;
@@ -112,18 +116,18 @@ class AuthCore final : public IAuthService {
   bool adminSession_ = false;
 };
 
-/// Протокол DXE: M3 отдаёт сервис BDS-конвейеру.
-inline constexpr std::uint64_t kAuthProtocolSignature = 0x484241555448ULL; // "HBAUTH"
-
-struct AuthProviderProtocol {
-  std::uint64_t Signature;
-  IAuthService* Service;
+/// Что BDS-конвейер делает с итогом попытки входа.
+enum class BootLoginDecision : std::uint32_t {
+  Allowed = 0, // аутентификация пройдена: разрешён запуск UKI
+  Retry = 1,   // ввод отклонён: повтор с задержкой/счётчиком M4
+  Refused = 2, // окончательный отказ: ОС не загружается
 };
 
-/// GUID протокола (каноническая раскладка EFI_GUID).
-inline constexpr std::uint8_t kAuthProtocolGuidBytes[16] = {
-  0x62, 0x3d, 0x8f, 0x14, 0x77, 0xa5, 0x4c, 0x0e,
-  0x9b, 0x63, 0x51, 0xd8, 0x2e, 0x40, 0xab, 0x96,
-};
+/// Правило BDS: чистый разбор статуса M3 без ввода-вывода.
+BootLoginDecision DecideBootLogin(AuthStatus status);
+
+/// Код отказа для останова BDS: продуктовый код статуса, а для отказа без
+/// собственного кода (консоль, часы) — HB-AUTH-03.
+const char* BootLoginStatusCode(AuthStatus status);
 
 } // namespace hb

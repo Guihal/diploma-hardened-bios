@@ -3,8 +3,13 @@
 #include "AuthVault.hpp"
 #include "AuthPlatform.hpp"
 #include "AuthConsoleIo.hpp"
+#include <Protocol/HbAuthBoot.h>
 
 namespace hb {
+
+/// C-точка входа BDS-конвейера (реализация в M3AuthProviderDxe.cpp).
+extern "C" BOOLEAN EFIAPI HbAuthBootLogin(VOID* service);
+
 template <typename GuidType>
 GuidType GuidFromBytes(const std::uint8_t (&bytes)[16])
 {
@@ -34,13 +39,14 @@ struct AuthServices {
   TimerAuthClock clock;
   ConsoleCredentialIo console;
   AuthCore core;
-  AuthProviderProtocol protocol{};
+  HB_AUTH_BOOT protocol{};
 
   AuthServices(ISecureStore& store, IJournal& log)
     : vault(store), entropy(store), journal(log), core(vault, manifest, journal, clock, console, entropy)
   {
-    protocol.Signature = kAuthProtocolSignature;
-    protocol.Service = &core;
+    protocol.Signature = HB_AUTH_BOOT_SIGNATURE;
+    protocol.Service = static_cast<VOID*>(&core);
+    protocol.BootLogin = HbAuthBootLogin;
   }
 };
 

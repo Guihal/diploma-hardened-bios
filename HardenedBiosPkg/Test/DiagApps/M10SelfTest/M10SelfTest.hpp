@@ -18,4 +18,11 @@ namespace hb {
 /// Исполняет self-test хранилища; в выпуске недоступен.
 void RunM10SelfTest(ISecureStore& store);
 
+/// Обрыв питания посреди NV-записи (только диагностическая сборка).
+/// Перед записью вызывается с committed=false, после команды TPM - с true.
+/// При включённом fw_cfg-флаге opt/hb/cut-before|cut-after печатает
+/// M10-CUT committed=N и останавливает машину, не завершая запись:
+/// стенд убивает QEMU и на следующем старте проверяет принятое поколение.
+void M10PowerCut(std::uint32_t nvIndex, bool committed);
+
 } // namespace hb

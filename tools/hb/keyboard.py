@@ -4,14 +4,29 @@ import time
 import auth_scenarios as auth
 import diagnostic
 from observations import wait_marker
-from qmp import qmp_command, screendump
+from qmp import QCODE, qmp_command, screendump
 from stand import Stand
+
+# Символ верхнего регистра/знак -> qcode клавиши без Shift.
+SHIFTED = {
+    "_": "minus", "+": "equal", "!": "1", "@": "2", "#": "3", "$": "4", "%": "5",
+    "^": "6", "&": "7", "*": "8", "(": "9", ")": "0", ":": "semicolon",
+    '"': "apostrophe", "<": "comma", ">": "dot", "?": "slash",
+    "{": "bracket_left", "}": "bracket_right", "|": "backslash", "~": "grave_accent",
+}
 
 
 def press(stand, key):
-    names = {"-": "minus", "_": "minus"}
-    chord = ["shift"] if key.isupper() or key == "_" else []
-    chord.append(names.get(key, key.lower()))
+    if key in SHIFTED:
+        chord = ["shift"]
+        name = SHIFTED[key]
+    elif key.isupper():
+        chord = ["shift"]
+        name = key.lower()
+    else:
+        chord = []
+        name = QCODE.get(key, key)
+    chord.append(name)
     keys = [{"type": "qcode", "data": name} for name in chord]
     reply = qmp_command(stand.sock, {"execute": "send-key", "arguments": {"keys": keys, "hold-time": 40}})
     if "return" not in reply:

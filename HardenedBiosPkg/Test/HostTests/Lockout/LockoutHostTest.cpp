@@ -30,6 +30,7 @@ using namespace hb;
 #include "FakePlatform.hpp"
 #include "AuthFixture.hpp"
 #include "LoginTests.hpp"
+#include "BootLoginTests.hpp"
 #include "AdministrationTests.hpp"
 #include "InputTests.hpp"
 
@@ -86,6 +87,7 @@ UefiTestMain (
   UNIT_TEST_FRAMEWORK_HANDLE Framework;
   UNIT_TEST_SUITE_HANDLE LockoutSuite;
   UNIT_TEST_SUITE_HANDLE AuthSuite;
+  UNIT_TEST_SUITE_HANDLE BootSuite;
 
   Framework = NULL;
   DEBUG((DEBUG_INFO, "%a v%a\n", UNIT_TEST_NAME, UNIT_TEST_VERSION));
@@ -98,7 +100,9 @@ UefiTestMain (
   if (EFI_ERROR(CreateUnitTestSuite(&LockoutSuite, Framework, "Lockout automaton",
                                    "Lockout.Automaton", NULL, NULL)) ||
       EFI_ERROR(CreateUnitTestSuite(&AuthSuite, Framework, "Auth provider",
-                                    "Auth.Provider", NULL, NULL))) {
+                                    "Auth.Provider", NULL, NULL)) ||
+      EFI_ERROR(CreateUnitTestSuite(&BootSuite, Framework, "Boot pipeline",
+                                    "Auth.Boot", NULL, NULL))) {
     FreeUnitTestFramework(Framework);
     return EFI_OUT_OF_RESOURCES;
   }
@@ -131,6 +135,21 @@ UefiTestMain (
               IdleTimeoutDoesNotConsumeAttempt, NULL, NULL, NULL);
   AddTestCase(AuthSuite, "journal failure is not hidden", "JournalFailure",
               JournalFailureIsNotHidden, NULL, NULL, NULL);
+
+  AddTestCase(BootSuite, "boot decision table", "DecisionTable",
+              BootLoginDecisionTable, NULL, NULL, NULL);
+  AddTestCase(BootSuite, "wrong password retries", "Retry",
+              BootLoginRetriesAfterWrongPassword, NULL, NULL, NULL);
+  AddTestCase(BootSuite, "lockout switches to admin", "Lockout",
+              BootLoginStopsOnLockout, NULL, NULL, NULL);
+  AddTestCase(BootSuite, "unprovisioned refuses", "Unprovisioned",
+              BootLoginRefusesUnprovisioned, NULL, NULL, NULL);
+  AddTestCase(BootSuite, "console failure refuses", "Console",
+              BootLoginRefusesConsoleFailure, NULL, NULL, NULL);
+  AddTestCase(BootSuite, "selected role is used", "Role",
+              BootLoginUsesSelectedRole, NULL, NULL, NULL);
+  AddTestCase(BootSuite, "role switch retries", "Switch",
+              BootLoginRetriesAfterRoleSwitch, NULL, NULL, NULL);
 
   Status = RunAllTestSuites(Framework);
   FreeUnitTestFramework(Framework);

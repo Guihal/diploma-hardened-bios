@@ -11,10 +11,46 @@
 
 extern "C" {
 #include <Uefi.h>
+#include <Library/BaseLib.h>
 #include <Library/DebugLib.h>
+#include <Library/QemuFwCfgLib.h>
 }
 
 namespace hb {
+
+namespace {
+
+/// true: fw_cfg-файл name существует и начинается с '1'.
+bool CutRequested(const char* name)
+{
+  FIRMWARE_CONFIG_ITEM item;
+  UINTN size = 0;
+  if (RETURN_ERROR(QemuFwCfgFindFile(name, &item, &size)) || size == 0) {
+    return false;
+  }
+  char value[8] = {};
+  const UINTN read = size < sizeof(value) - 1 ? size : sizeof(value) - 1;
+  QemuFwCfgSelectItem(item);
+  QemuFwCfgReadBytes(read, value);
+  return value[0] == '1';
+}
+
+} // namespace
+
+void M10PowerCut(std::uint32_t nvIndex, bool committed)
+{
+  // Обрыв моделируется остановом машины до/после команды TPM: стенд видит
+  // маркер и убивает QEMU, поэтому ни запись, ни её подтверждение не идут.
+  // Только запись vault self-test: иначе хук сработал бы на первом же
+  // NV-write загрузки (журнал) и сценарий не дошёл бы до поколения 2.
+  if (nvIndex != VaultNvIndex(VaultId::Diagnostic) ||
+      !CutRequested(committed ? "opt/hb/cut-after" : "opt/hb/cut-before")) {
+    return;
+  }
+  DEBUG((DEBUG_ERROR, "M10-CUT committed=%u\n", committed ? 1u : 0u));
+  DEBUG((DEBUG_ERROR, "M10-CUT index=0x%x\n", nvIndex));
+  CpuDeadLoop();
+}
 
 void RunM10SelfTest(ISecureStore& store)
 {

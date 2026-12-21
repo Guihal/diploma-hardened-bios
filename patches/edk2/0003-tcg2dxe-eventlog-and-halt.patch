@@ -75,11 +75,13 @@ index 096e3ef..3b4bb11 100644
    }
  
    if (NewEventHdr->EventType == EV_NO_ACTION) {
-@@ -1283,6 +1288,10 @@ TcgDxeHashLogExtendEvent (
+@@ -1283,6 +1288,12 @@ TcgDxeHashLogExtendEvent (
      }
    }
  
 +  if (EFI_ERROR (Status)) {
++    DEBUG ((DEBUG_ERROR, "TcgDxeHashLogExtendEvent HALT %r PCR=%d Type=%d\n",
++            Status, NewEventHdr->PCRIndex, NewEventHdr->EventType));
 +    HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "TcgDxeHashLogExtendEvent");
 +  }
 +

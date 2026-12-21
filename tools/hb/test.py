@@ -29,6 +29,7 @@ SUITES = {
     "m6imagegate": ["M6ImageGateHostTest"],
     "m9inventoryguard": ["M9InventoryGuardHostTest"],
     "m11keyenrolldxe": ["M11KeyEnrollDxeHostTest"],
+    "lockout": ["LockoutHostTest"],
     "all": None,
 }
 

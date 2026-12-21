@@ -17,7 +17,11 @@
 # Build the variable store and the firmware code as one unified flash device
 # image.
 #
+!if $(HB_DIAG_BUILD) == TRUE
+[FD.HB_DIAG]
+!else
 [FD.HB]
+!endif
 BaseAddress   = $(FW_BASE_ADDRESS)
 Size          = $(FW_SIZE)
 ErasePolarity = 1
@@ -49,7 +53,11 @@ NumBlocks     = $(VARS_BLOCKS)
 
 !include OvmfPkg/Include/Fdf/VarStore.fdf.inc
 
+!if $(HB_DIAG_BUILD) == TRUE
+[FD.HB_DIAG_CODE]
+!else
 [FD.HB_CODE]
+!endif
 BaseAddress   = $(CODE_BASE_ADDRESS)
 Size          = $(CODE_SIZE)
 ErasePolarity = 1

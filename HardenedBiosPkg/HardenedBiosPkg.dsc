@@ -43,3 +43,4 @@
   HardenedBiosPkg/Test/HostTests/M6ImageGate/M6ImageGateHostTest.inf
   HardenedBiosPkg/Test/HostTests/M9InventoryGuard/M9InventoryGuardHostTest.inf
   HardenedBiosPkg/Test/HostTests/M11KeyEnrollDxe/M11KeyEnrollDxeHostTest.inf
+  HardenedBiosPkg/Test/HostTests/Lockout/LockoutHostTest.inf

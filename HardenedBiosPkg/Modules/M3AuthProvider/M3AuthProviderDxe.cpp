@@ -10,6 +10,7 @@
 **/
 
 #include "AuthServices.hpp"
+#include <HbTcg.hpp>
 #ifdef HB_DIAG_BUILD
 #include "../../Test/DiagApps/AuthConsole/AuthConsole.hpp"
 #include "../../Test/DiagApps/AuthConsole/Keyboard.hpp"
@@ -32,6 +33,31 @@ void operator delete(void* pointer, std::size_t) noexcept
 }
 
 using namespace hb;
+
+namespace hb {
+
+/**
+  C-точка входа BDS-конвейера: один скрытый ввод за цикл, повтор по политике
+  M4. Возвращает TRUE только после успешной аутентификации; окончательный
+  отказ не возвращается (останов с продуктовым кодом, ОС не загружается).
+**/
+extern "C" BOOLEAN EFIAPI HbAuthBootLogin(VOID* service)
+{
+  if (service == nullptr) {
+    HbTcgHalt(HB_POST_AUTH_BOOT, "HB-AUTH-03", "no-service");
+  }
+  const AuthStatus status = static_cast<IAuthService*>(service)->BootLogin();
+  if (status == AuthStatus::Success) {
+    // Маркер с ролью печатает BootLogin; здесь повтор не нужен.
+    return TRUE;
+  }
+  DEBUG((DEBUG_ERROR, "M3-BOOT-REFUSED code=%a status=%a\n",
+         BootLoginStatusCode(status), AuthStatusName(status)));
+  HbTcgHalt(HB_POST_AUTH_BOOT, BootLoginStatusCode(status), "login");
+  return FALSE;
+}
+
+} // namespace hb
 
 namespace {
 
@@ -69,7 +95,7 @@ EFI_STATUS TryStart(M3Context* context)
     return EFI_SECURITY_VIOLATION;
   }
 
-  EFI_GUID authGuid = GuidFromBytes<EFI_GUID>(kAuthProtocolGuidBytes);
+  EFI_GUID authGuid = HB_AUTH_BOOT_GUID;
   EFI_STATUS status = gBS->InstallProtocolInterface(&context->ImageHandle, &authGuid,
                                                     EFI_NATIVE_INTERFACE, &services->protocol);
   if (EFI_ERROR(status)) {

@@ -11,9 +11,25 @@ class ConsoleCredentialIo final : public IAuthCredentialIo {
   AuthStatus feedback = AuthStatus::Success;
   AuthRole active = AuthRole::User;
   bool login = false;
+  bool lockdown = false;
 #ifdef HB_DIAG_BUILD
   bool scripted = false;
 #endif
+
+  void SetPromptMode(bool loginMode, bool lockdownMode) override
+  {
+    login = loginMode;
+    lockdown = lockdownMode;
+  }
+
+  void SetFeedback(AuthStatus status) override { feedback = status; }
+
+  AuthRole LoginRole(AuthRole fallback) override { return login ? active : fallback; }
+
+  void SwitchLoginRole() override
+  {
+    if (login) active = active == AuthRole::User ? AuthRole::SecurityAdmin : AuthRole::User;
+  }
 
   AuthStatus ReadSecret(AuthRole role, std::uint8_t* out, std::size_t max,
                         std::size_t& outLength) override
@@ -25,7 +41,16 @@ class ConsoleCredentialIo final : public IAuthCredentialIo {
       prompt.action = u"Задайте новый пароль. От 15 до 64 символов.";
       prompt.hint = u"Enter   Продолжить       Esc   Отмена";
     }
+    if (lockdown) {
+      // Lockdown запрещает сброс (F9), но смена роли доступна: счётчики ролей
+      // раздельные, администратор входит со своей задержкой.
+      prompt.hint = u"Tab   Сменить роль";
+    }
     if (!display::Show(prompt)) return AuthStatus::AccessDenied;
+#ifndef HB_DIAG_BUILD
+    DEBUG((DEBUG_INFO, "M3-BOOT-INPUT role=%a\n",
+           role == AuthRole::User ? "user" : role == AuthRole::SecurityAdmin ? "admin" : "release"));
+#endif
 #ifdef HB_DIAG_BUILD
     DEBUG((DEBUG_INFO, "AUTH-INPUT role=%a\n", role == AuthRole::ReleaseSecret ? "reset" :
            role == AuthRole::User ? "user" : "admin"));
@@ -51,7 +76,7 @@ class ConsoleCredentialIo final : public IAuthCredentialIo {
     UnicodeSPrint((CHAR16*)line, sizeof(line), (CONST CHAR16*)L"Повторный ввод через %u с", (UINT32)seconds);
     auto prompt = display::LoginPrompt(active, AuthStatus::Success);
     prompt.input = false;
-    prompt.hint = u"Tab   Сменить роль        F9   Сброс паролей";
+    prompt.hint = lockdown ? u"Tab   Сменить роль" : u"Tab   Сменить роль        F9   Сброс паролей";
     prompt.action = line;
     if (!display::Show(prompt) || !gST->ConIn) return true;
     EFI_INPUT_KEY key{};
@@ -61,9 +86,16 @@ class ConsoleCredentialIo final : public IAuthCredentialIo {
  private:
   bool Navigate(EFI_INPUT_KEY key)
   {
+    // Навигация относится к одному нажатию: старый итог не переносится.
+    next = Navigation::None;
     if (key.ScanCode == SCAN_ESC || key.UnicodeChar == 0x001B) next = Navigation::Cancel;
-    if (login && key.UnicodeChar == CHAR_TAB) next = Navigation::Switch;
-    if (login && key.ScanCode == SCAN_F9) next = Navigation::Reset;
+    if (login && key.UnicodeChar == CHAR_TAB) {
+      // Вход под Lockdown: владелец переключения роли - консоль, ядро входа
+      // запрашивает её через LoginRole.
+      if (lockdown) active = active == AuthRole::User ? AuthRole::SecurityAdmin : AuthRole::User;
+      next = Navigation::Switch;
+    }
+    if (login && !lockdown && key.ScanCode == SCAN_F9) next = Navigation::Reset;
     return next != Navigation::None;
   }
 

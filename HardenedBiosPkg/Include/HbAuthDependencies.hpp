@@ -90,6 +90,21 @@ class IAuthCredentialIo {
                                 std::size_t& outLength) = 0;
   /// Оставшееся время задержки; возвращает true, если пользователь сменил роль.
   virtual bool ShowDelay(std::uint32_t remainingSeconds) = 0;
+  /// Режим приглашения: вход (а не задание пароля) и Lockdown (без смены
+  /// роли и без сброса). Реализация вправе не поддерживать навигацию.
+  virtual void SetPromptMode(bool login, bool lockdown)
+  {
+    (void)login;
+    (void)lockdown;
+  }
+  /// Показать итог прошлой попытки в следующем приглашении.
+  virtual void SetFeedback(AuthStatus status) { (void)status; }
+  /// Роль текущего приглашения: в режиме входа консоль владеет переключением
+  /// Tab. Реализация без навигации возвращает переданную роль.
+  virtual AuthRole LoginRole(AuthRole fallback) { return fallback; }
+  /// Переключить роль приглашения входа (Tab или вынужденная смена после
+  /// блокировки пользователя). Реализация без навигации ничего не делает.
+  virtual void SwitchLoginRole() {}
 };
 
 /// Энтропия для солей. M10 остаётся единственным владельцем TPM-энтропии.
