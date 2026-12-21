@@ -24,8 +24,13 @@
   SetupMode=1: halt M11 0x8C vs HB-NVR-04 M2) — решить в 5.7; HB-SB-01 живьём не
   подтверждён; HB-BOOT-02/T-BOOT-3 и StartImage недостижимы (нет вызывающего BootUki);
   Depex M7 без gHbSecureStoreProtocolGuid (работает через protocol notify) — усилить.
-  Гейт на 7ce86d5 запущен (implementation-critic, subq-savant, job-d5be8f1b,
-  TASK-gate-7ce86d5.md); вердикт внести сюда по завершении.
+  **Гейт 7ce86d5 закрыт (job-d5be8f1b): ok:true, class:none.** Критик вживую проверил
+  двухпроходность (sha256 манифеста в SECFV = независимый пересчёт GUIDED-секции,
+  FVMAIN неизменен, HB_CODE = FVMAIN+SEC, дайджест воспроизвёлся), PCD границ SEC FV
+  (AutoGen M2/M3 + живой SecCoreStartupWithStack), идемпотентность Define M10,
+  стабильность эпохи M7 (два старта: seq=0 → seq=3, Consistent), сборку и живой путь
+  (HB-E2E-OK phase=bds, HB-HALT ×0, HB-TPM-* ×0). Вне предмета (предсуществующее):
+  diag не компилирует M10SecureStoreDxe (EdkTpmNv.cpp M10PowerCut) и нет [FD.HB_DIAG*].
 - **UNIT-5.6 (M11 KeyEnrollDxe) закрыт гейтом (21.12.2026):** implementation-critic
   ok:true, class:none (job-536949bd, subq-savant). Реализация: DXE_DRIVER зачисления
   ключей Secure Boot из манифеста — единственный владелец зачисления (D23); путь
