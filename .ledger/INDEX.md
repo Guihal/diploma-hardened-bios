@@ -44,6 +44,8 @@
   RB — --uki-tamper портит PE CheckSum вне Authenticode-хеша, живой прогон дал
   HB-BOOT-02 reason=uki-digest без загрузки ОС. Живой retry неверного пароля остаётся
   неподтверждённым из-за HB-TPM-04 (Q2).
+  **Гейт результата: ok:true, class:none (job-e403ebd2, свежий после ремонта).** Поставка U12
+  закоммичена 29dcceb (26 путей); product-validator запущен (job-16cffaed).
 - **U12 (послеаутентификационный конвейер BDS) делегирован (21.12.2026):** job-b0f4397d
   (task, subq-savant, TASK-u5-8-u12-continuation.md). Цель: в PlatformBootManagerAfterConsole
   после M2 — вход M3 (один скрытый пароль), при успехе BootGuard->BootUki() (M5: UKI из ESP →
