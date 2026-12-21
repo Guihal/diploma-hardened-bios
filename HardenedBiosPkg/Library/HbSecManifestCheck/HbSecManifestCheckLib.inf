@@ -3,7 +3,7 @@
 #
 #  Ядро HbSecCheckCore.cpp не зависит от EDK II и работает по байтовым буферам;
 #  HbSecManifestCheck.cpp даёт C-контракт хука, форму отказа и диагностические
-#  инъекции (только HB_DIAG_BUILD).
+#  смещения (только HB_DIAG_BUILD).
 #
 #  SPDX-License-Identifier: BSD-2-Clause-Patent
 ##
@@ -18,6 +18,8 @@
 
 [Sources]
   HbSecCheckCore.cpp
+  SecManifest.cpp
+  GuidedSection.cpp
   HbSecCheckCore.hpp
   HbSecManifestCheck.cpp
 

@@ -16,6 +16,7 @@
   HbErrors.cpp
   HbEventCatalog.cpp
   HbManifest.cpp
+  ManifestWriter.cpp
 
 [Packages]
   MdePkg/MdePkg.dec

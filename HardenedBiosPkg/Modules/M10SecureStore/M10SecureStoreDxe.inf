@@ -13,12 +13,17 @@
 
 [Sources]
   HbSecureStore.cpp
+  VaultRecords.cpp
+  VaultProtection.cpp
   M10SecureStoreDxe.cpp
+  EdkTpmNv.cpp
+  EdkTpmBackend.cpp
   ../../Test/DiagApps/M10SelfTest/M10SelfTest.cpp
 
 [Packages]
   MdePkg/MdePkg.dec
   SecurityPkg/SecurityPkg.dec
+  OvmfPkg/OvmfPkg.dec
   HardenedBiosPkg/HardenedBiosPkg.dec
 
 [LibraryClasses]
@@ -26,6 +31,7 @@
   BaseMemoryLib
   DebugLib
   MemoryAllocationLib
+  QemuFwCfgLib
   Tpm2CommandLib
   Tpm2DeviceLib
   UefiBootServicesTableLib

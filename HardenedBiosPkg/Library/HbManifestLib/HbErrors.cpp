@@ -69,6 +69,7 @@ constexpr ErrorRecord kErrors[] = {
   { HbError::ManifestReservedNotZero, "MANIFEST-RESERVED", "Зарезервированное поле или хвост не нулевые" },
   { HbError::ManifestInvalidAttribute, "MANIFEST-ATTRIBUTE", "Атрибуты записи ESP противоречат её типу" },
   { HbError::ManifestInvalidText, "MANIFEST-TEXT", "Строка заголовка пуста или не завершена" },
+  { HbError::ManifestIncomplete, "MANIFEST-INCOMPLETE", "Дайджесты UKI или диска не заданы (не выпуск; нужен --allow-incomplete)" },
   { HbError::EventUnknown, "EVENT-UNKNOWN", "Код события отсутствует в каталоге" },
   { HbError::BufferTooSmall, "BUFFER-TOO-SMALL", "Буфер получателя меньше образа" },
   { HbError::InvalidArgument, "INVALID-ARGUMENT", "Неверный аргумент вызова" },

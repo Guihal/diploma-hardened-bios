@@ -2,8 +2,8 @@
   M1 PlatformSec: адаптер SEC-хука к ядру HbSecCheckCore.
 
   Вызывает ядро и определяет форму отказа: POST-код 0x80, строка HB-HALT на
-  debugcon в диагностической сборке и останов. Рабочий выпуск не содержит
-  строки отказа (docs/architecture.md#states).
+  debugcon и останов в обоих профилях (глава 2, §2.3.1).
+  Смещения секций выводятся только для диагностики.
 
   Инъекции в SEC не нужны: стенд подаёт настоящие искажения (S3 через CMOS,
   подмена байтов в приватной копии прошивки), поэтому этот файл не читает
@@ -78,7 +78,6 @@ HbSecHalt (
 {
   IoWrite8 (0x80, PostCode);
 
-#ifdef HB_DIAG_BUILD
   CONST CHAR8  *Code   = "HB-SEC-01";
   CONST CHAR8  *Reason = "fvmain";
 
@@ -96,9 +95,6 @@ HbSecHalt (
       break;
   }
   DEBUG ((DEBUG_ERROR, "HB-HALT post=0x%02x code=%a reason=%a\n", PostCode, Code, Reason));
-#else
-  (VOID)Result;
-#endif
 
   CpuDeadLoop ();
 }

@@ -1,11 +1,9 @@
 /** @file
   Статический каталог событий: код -> наименование, таблица ГОСТ, важность.
-
   Порядок записей соответствует порядку кодов; коды не переиспользуются.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
-
 #include "HbEventCatalog.hpp"
 
 namespace hb {
