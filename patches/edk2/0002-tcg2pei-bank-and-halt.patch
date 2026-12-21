@@ -115,6 +115,31 @@ index ab7ad9a..85de802 100644
    if (Status == EFI_DEVICE_ERROR) {
      DEBUG ((DEBUG_ERROR, "HashLogExtendEvent - %r. Disable TPM.\n", Status));
      BuildGuidHob (&gTpmErrorHobGuid, 0);
+@@ -1043,3 +1018,3 @@
+   {
+-    DEBUG ((DEBUG_INFO, "No TPM2 instance required!\n"));
++    HbTcgHalt (HB_POST_TPM_UNAVAILABLE, "HB-TPM-01", "TPM2 instance required");
+     return EFI_UNSUPPORTED;
+@@ -1048,3 +1023,3 @@
+   if (GetFirstGuidHob (&gTpmErrorHobGuid) != NULL) {
+-    DEBUG ((DEBUG_ERROR, "TPM2 error!\n"));
++    HbTcgHalt (HB_POST_TPM_UNAVAILABLE, "HB-TPM-01", "TPM error HOB");
+     return EFI_DEVICE_ERROR;
+@@ -1074,3 +1049,3 @@
+     if (EFI_ERROR (Status)) {
+-      DEBUG ((DEBUG_ERROR, "TPM2 not detected!\n"));
++      HbTcgHalt (HB_POST_TPM_UNAVAILABLE, "HB-TPM-01", "Tpm2RequestUseTpm");
+       goto Done;
+@@ -1093,3 +1068,3 @@
+       if (EFI_ERROR (Status)) {
+-        DEBUG ((DEBUG_ERROR, "Tcg2Pei::%a - TPM failed Startup!\n", __func__));
++        HbTcgHalt (HB_POST_TPM_UNAVAILABLE, "HB-TPM-01", "Tpm2Startup");
+         ASSERT_EFI_ERROR (Status);
+@@ -1127,3 +1102,3 @@
+         if (EFI_ERROR (Status)) {
+-          DEBUG ((DEBUG_ERROR, "Tcg2Pei::%a - TPM failed Startup!\n", __func__));
++          HbTcgHalt (HB_POST_TPM_UNAVAILABLE, "HB-TPM-01", "Tpm2SelfTest");
+           goto Done;
 diff --git a/SecurityPkg/Tcg/Tcg2Pei/Tcg2Pei.inf b/SecurityPkg/Tcg/Tcg2Pei/Tcg2Pei.inf
 index 88f7b21..eba0940 100644
 --- a/SecurityPkg/Tcg/Tcg2Pei/Tcg2Pei.inf

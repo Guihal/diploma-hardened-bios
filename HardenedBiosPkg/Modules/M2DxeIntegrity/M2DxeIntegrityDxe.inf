@@ -1,0 +1,65 @@
+##
+# M2 DxeIntegrity: пофайловая проверка DXE FV в памяти и политика Secure Boot
+# в NVRAM. Ядро проверки (DxeFvCheck.cpp, NvramPolicy.cpp) общее с host-тестами.
+#
+# Точка вызова — PlatformBootManagerAfterConsole через протокол BDS-guard;
+# событие ReadyToBoot остаётся страховкой (UNIT-5.2).
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = M2DxeIntegrityDxe
+  FILE_GUID      = 5b1d7f42-9c3a-4e68-b7d2-0a4f6c8e1d95
+  MODULE_TYPE    = DXE_DRIVER
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = M2DxeIntegrityEntry
+
+[Sources]
+  DxeIntegrityCore.hpp
+  DxeFvCheck.cpp
+  NvramPolicy.cpp
+  M2DxeIntegrityDxe.cpp
+  ../../Library/HbSecManifestCheck/SecManifest.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  OvmfPkg/OvmfPkg.dec
+  SecurityPkg/SecurityPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MemoryAllocationLib
+  PcdLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiRuntimeServicesTableLib
+  HbCryptoLib
+  HbManifestLib
+  HbTcgHaltLib
+
+[FixedPcd]
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfDxeMemFvBase
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfDxeMemFvSize
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfFdBaseAddress
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfFirmwareFdSize
+  gHbTokenSpaceGuid.PcdHbSecFvOffset
+  gHbTokenSpaceGuid.PcdHbSecFvSize
+
+[Guids]
+  gEfiEventReadyToBootGuid     ## CONSUMES
+  gEfiGlobalVariableGuid       ## CONSUMES
+  gEfiImageSecurityDatabaseGuid ## CONSUMES
+
+[Protocols]
+  gEfiTcg2ProtocolGuid          ## CONSUMES
+  gEfiVariableArchProtocolGuid  ## CONSUMES
+
+[BuildOptions]
+  # Виртуальные интерфейсы; RTTI и исключения в изделии отключены.
+  GCC:*_*_*_CXX_FLAGS = -fno-rtti -fno-exceptions
+
+[Depex]
+  gEfiTcg2ProtocolGuid AND gEfiVariableArchProtocolGuid

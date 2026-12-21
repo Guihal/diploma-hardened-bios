@@ -1,0 +1,34 @@
+##
+# Host-тесты ядра M2 DxeIntegrity: структура DXE FV и карта выпуска,
+# тройные дайджесты диапазонов, политика Secure Boot в NVRAM.
+# Собирается и исполняется tools/hb/test.py --suite dxeintegrity.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = DxeIntegrityHostTest
+  FILE_GUID      = 8f4b2c71-6d59-4a83-b0e7-3c1f5a9d2e64
+  MODULE_TYPE    = HOST_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = UefiTestMain
+
+[Sources]
+  DxeIntegrityHostTest.cpp
+  DxeFvFixture.hpp
+  DxeFvTests.hpp
+  NvramPolicyTests.hpp
+  ../../../Modules/M2DxeIntegrity/DxeFvCheck.cpp
+  ../../../Modules/M2DxeIntegrity/NvramPolicy.cpp
+  ../../../Modules/M2DxeIntegrity/DxeIntegrityCore.hpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  UnitTestFrameworkPkg/UnitTestFrameworkPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  UnitTestLib
+  HbManifestLib
+  HbCryptoLib

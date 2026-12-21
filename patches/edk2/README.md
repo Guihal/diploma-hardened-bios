@@ -18,8 +18,9 @@
 
 | патч | unit | назначение |
 | --- | --- | --- |
-| `0001-sec-manifest-hook.patch` | U8 | вызов `HbSecVerifyFvMainCompact()` в `FindPeiCoreImageBase` (запрет S3) и `DecompressMemFvs` до `ExtractGuidedSectionGetInfo` |
-| `0002-tcg2pei-bank-and-halt.patch` | U6 | проверка банка SHA-256, исключение allocate/reset, останов при ошибке HOB/расширения |
-| `0003-tcg2dxe-eventlog-and-halt.patch` | U6 | контроль HOB, основного журнала, Final Events и поздних измерений ExitBootServices, останов вместо DEBUG |
-
-В U1 каталог содержит только этот файл: патчи появляются вместе с модулями, которым нужны.
+| `0001-sec-manifest-hook.patch` | U7 | вызов `HbSecVerifyFvMainCompact()` в `FindPeiCoreImageBase` (запрет S3) и `DecompressMemFvs` до `ExtractGuidedSectionGetInfo` |
+| `0002-tcg2pei-bank-and-halt.patch` | U5 | обязательный TPM 2.0, проверка банка SHA-256, исключение allocate/reset, останов при ошибке HOB/расширения |
+| `0003-tcg2dxe-eventlog-and-halt.patch` | U5 | контроль HOB, основного журнала, Final Events и поздних измерений ExitBootServices, останов вместо DEBUG |
+| `0004-hardened-console-and-boot.patch` | U1, U8 | запрет включения S3 через fw_cfg и прямого запуска ядра QEMU, вход в проверку клавиатуры только в диагностике после подключения консоли |
+| `0005-bds-guard-route.patch` | U5.2 | вызов проверки M2 из `PlatformBootManagerAfterConsole` через протокол BDS-guard до аутентификации; в рабочем образе без протокола — останов (`0x87`, `bds-guard`) |
+| `0006-m5-boot-guard-route.patch` | U5.3 | M5 BootGuard: `LockdownBootPaths` в `PlatformBootManagerBeforeConsole` (без горячих клавиш и меню), `CheckBootMedia` + `TakeOverBootRoute` после подключения устройств в `PlatformBootManagerAfterConsole`; без протокола — останов (`0x88`, `boot-guard`) |

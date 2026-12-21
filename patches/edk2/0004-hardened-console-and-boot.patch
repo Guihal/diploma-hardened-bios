@@ -1,0 +1,65 @@
+--- a/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c
++++ b/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c
+@@ -7,6 +7,9 @@
+ **/
+ 
+ #include "BdsPlatform.h"
++#ifdef HB_DIAG_BUILD
++#include <Protocol/HbConsoleTest.h>
++#endif
+ #include <Guid/RootBridgesConnectedEventGroup.h>
+ #include <Guid/SerialPortLibVendor.h>
+ #include <Protocol/FirmwareVolume2.h>
+@@ -1660,10 +1663,15 @@
+   //
+   StoreQemuBootOrder ();
+ 
+-  //
+-  // Process QEMU's -kernel command line option
+-  //
+-  TryRunningQemuKernel ();
++  // The isolated console test ends here. No alternate kernel loader.
++#ifdef HB_DIAG_BUILD
++  EFI_GUID        ConsoleGuid = HB_CONSOLE_TEST_GUID;
++  HB_CONSOLE_TEST *ConsoleTest;
++  if (!EFI_ERROR (gBS->LocateProtocol (&ConsoleGuid, NULL, (VOID **)&ConsoleTest))) {
++    ConsoleTest->Run (ConsoleTest->Context);
++    CpuDeadLoop ();
++  }
++#endif
+ 
+   //
+   // Perform some platform specific connect sequence
+--- a/OvmfPkg/PlatformPei/Platform.c
++++ b/OvmfPkg/PlatformPei/Platform.c
+@@ -375,15 +375,9 @@
+ 
+   PlatformDebugDumpCmos ();
+ 
+-  if (!TdIsEnabled () &&
+-      !PlatformInfoHob->SevEsIsEnabled &&
+-      QemuFwCfgS3Enabled ())
+-  {
+-    DEBUG ((DEBUG_INFO, "S3 support was detected on QEMU\n"));
+-    PlatformInfoHob->S3Supported = TRUE;
+-    Status                       = PcdSetBoolS (PcdAcpiS3Enable, TRUE);
+-    ASSERT_EFI_ERROR (Status);
+-  }
++  // HardenedBiosPkg rejects every S3 resume in SEC. Never enable S3
++  // dynamically from fw_cfg when no S3 save protocol is installed.
++  PlatformInfoHob->S3Supported = FALSE;
+ 
+   BootModeInitialization (PlatformInfoHob);
+ 
+diff --git a/OvmfPkg/Include/Protocol/HbConsoleTest.h b/OvmfPkg/Include/Protocol/HbConsoleTest.h
+new file mode 100644
+--- /dev/null
++++ b/OvmfPkg/Include/Protocol/HbConsoleTest.h
+@@ -0,0 +1,7 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++#pragma once
++#define HB_CONSOLE_TEST_GUID  {0x0161c9ea,0x645c,0x4ab4,{0x8d,0x04,0xbb,0x03,0x75,0x6a,0x80,0x61}}
++typedef struct {
++  VOID (EFIAPI *Run)(VOID *Context);
++  VOID *Context;
++} HB_CONSOLE_TEST;
