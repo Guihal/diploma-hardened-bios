@@ -1,0 +1,28 @@
+##
+# Host-тесты ядра M6 ImageGate: решение по образу вне прошивки.
+# Собирается и исполняется tools/hb/test.py --suite m6imagegate.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = M6ImageGateHostTest
+  FILE_GUID      = 137b86a9-a7f7-4261-a7e9-e64561f4cd36
+  MODULE_TYPE    = HOST_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = UefiTestMain
+
+[Sources]
+  M6ImageGateHostTest.cpp
+  M6ImageGateTests.hpp
+  ../../../Modules/M6ImageGate/M6ImageGateCore.cpp
+  ../../../Modules/M6ImageGate/M6ImageGateCore.hpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  UnitTestFrameworkPkg/UnitTestFrameworkPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  UnitTestLib

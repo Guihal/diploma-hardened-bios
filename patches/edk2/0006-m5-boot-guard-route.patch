@@ -1,0 +1,145 @@
+diff --git a/OvmfPkg/Include/Protocol/HbBootGuard.h b/OvmfPkg/Include/Protocol/HbBootGuard.h
+new file mode 100644
+index 0000000..346ec34
+--- /dev/null
++++ b/OvmfPkg/Include/Protocol/HbBootGuard.h
+@@ -0,0 +1,25 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++//
++// Boot-guard M5: M5BootGuardDxe устанавливает протокол при входе.
++// PlatformBootManagerBeforeConsole отключает альтернативные пути через
++// LockdownBootPaths, PlatformBootManagerAfterConsole проверяет носитель и ESP
++// (CheckBootMedia) и передаёт маршрут M5 (TakeOverBootRoute). BootUki
++// выполняется после аутентификации и не возвращается.
++// docs/architecture.md#pipeline, #modules.
++//
++#pragma once
++#define HB_BOOT_GUARD_GUID  {0x2b7e4c19,0x5d83,0x4a6f,{0x91,0x0c,0xe4,0x37,0x6a,0xbd,0x52,0x18}}
++//
++// POST-коды M5 на стандартном порту 0x80. Заняты: 0x80 SEC (M1), 0x81/0x83/0x84
++// TPM, 0x85 M2, 0x86 журнал (M7), 0x87 BDS-guard, 0x88 M5 носитель/ESP,
++// 0x89 M5 путь UKI.
++//
++#define HB_POST_BOOT_GUARD  0x88
++#define HB_POST_BOOT_UKI    0x89
++typedef struct {
++  EFI_STATUS (EFIAPI *LockdownBootPaths)(VOID);
++  EFI_STATUS (EFIAPI *CheckBootMedia)(VOID);
++  EFI_STATUS (EFIAPI *TakeOverBootRoute)(VOID);
++  EFI_STATUS (EFIAPI *BootUki)(VOID);
++  VOID *Context;
++} HB_BOOT_GUARD;
+diff --git a/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c b/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c
+index f4f6c75..98725e3 100644
+--- a/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c
++++ b/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c
+@@ -12,6 +12,7 @@
+ #endif
+ #ifndef HB_DIAG_BUILD
+ #include <Protocol/HbBdsGuard.h>
++#include <Protocol/HbBootGuard.h>
+ #include <Library/IoLib.h>
+ #endif
+ #include <Guid/RootBridgesConnectedEventGroup.h>
+@@ -231,6 +232,37 @@ PlatformBootManagerBeforeConsole (
+   BOOLEAN        FirmwareSetupEnabled;
+ 
+   DEBUG ((DEBUG_INFO, "PlatformBootManagerBeforeConsole\n"));
++#ifndef HB_DIAG_BUILD
++  //
++  // M5 owns the boot route: no alternative path may stay alive. BootNext is
++  // removed by M5BootGuardDxe at dispatch already (BdsDxe caches it before
++  // this point); here the guard is required to exist and repeats the lockdown
++  // for Driver/SysPrep/OsRecovery/PlatformRecovery/Key.
++  //
++  {
++    EFI_GUID       BootGuardGuid = HB_BOOT_GUARD_GUID;
++    HB_BOOT_GUARD  *BootGuard = NULL;
++    EFI_STATUS     GuardStatus;
++
++    GuardStatus = gBS->LocateProtocol (&BootGuardGuid, NULL, (VOID **)&BootGuard);
++    if (!EFI_ERROR (GuardStatus) && ((BootGuard == NULL) || (BootGuard->LockdownBootPaths == NULL))) {
++      GuardStatus = EFI_LOAD_ERROR;
++    }
++    if (EFI_ERROR (GuardStatus)) {
++      DEBUG ((DEBUG_ERROR, "HbBootGuard: M5BootGuard не найден (%r)\n", GuardStatus));
++      IoWrite8 (0x80, HB_POST_BOOT_GUARD);
++      DEBUG ((DEBUG_ERROR, "HB-HALT post=0x%02x code=%a reason=%a\n", HB_POST_BOOT_GUARD, "HB-BOOT-01", "boot-guard"));
++      CpuDeadLoop ();
++    }
++    GuardStatus = BootGuard->LockdownBootPaths ();
++    if (EFI_ERROR (GuardStatus)) {
++      DEBUG ((DEBUG_ERROR, "HbBootGuard: блокировка альтернативных путей: %r\n", GuardStatus));
++      IoWrite8 (0x80, HB_POST_BOOT_GUARD);
++      DEBUG ((DEBUG_ERROR, "HB-HALT post=0x%02x code=%a reason=%a\n", HB_POST_BOOT_GUARD, "HB-BOOT-01", "boot-guard"));
++      CpuDeadLoop ();
++    }
++  }
++#endif
+   InstallDevicePathCallback ();
+ 
+   VisitAllInstancesOfProtocol (
+@@ -344,9 +376,15 @@ PlatformBootManagerBeforeConsole (
+     FirmwareSetupEnabled
+     );
+ 
++#ifndef HB_DIAG_BUILD
++  //
++  // M5 route: no hotkey, no boot-manager menu key, no "continue" key.
++  //
++#else
+   if (!FeaturePcdGet (PcdBootRestrictToFirmware)) {
+     PlatformRegisterOptionsAndKeys ();
+   }
++#endif
+ 
+   //
+   // Install both VIRTIO_DEVICE_PROTOCOL and (dependent) EFI_RNG_PROTOCOL
+@@ -1725,6 +1763,47 @@ PlatformBootManagerAfterConsole (
+     EfiBootManagerRefreshAllBootOption ();
+   }
+ 
++#ifndef HB_DIAG_BUILD
++  //
++  // Devices are connected now, so the GPT/ESP checks can run. M5 owns every
++  // halt on this path; a missing guard is a build defect, not a choice.
++  // After the checks the M5 route takes over: the stock tail (Shell/Grub
++  // registration, recovery, boot-option iteration) does not run. BootUki is
++  // the post-authentication step and is not reached here.
++  //
++  {
++    EFI_GUID       BootGuardGuid = HB_BOOT_GUARD_GUID;
++    HB_BOOT_GUARD  *BootGuard = NULL;
++    EFI_STATUS     GuardStatus;
++
++    GuardStatus = gBS->LocateProtocol (&BootGuardGuid, NULL, (VOID **)&BootGuard);
++    if (!EFI_ERROR (GuardStatus) && ((BootGuard == NULL) || (BootGuard->CheckBootMedia == NULL) ||
++                                    (BootGuard->TakeOverBootRoute == NULL))) {
++      GuardStatus = EFI_LOAD_ERROR;
++    }
++    if (EFI_ERROR (GuardStatus)) {
++      DEBUG ((DEBUG_ERROR, "HbBootGuard: M5BootGuard не найден после подключения устройств (%r)\n", GuardStatus));
++      IoWrite8 (0x80, HB_POST_BOOT_GUARD);
++      DEBUG ((DEBUG_ERROR, "HB-HALT post=0x%02x code=%a reason=%a\n", HB_POST_BOOT_GUARD, "HB-BOOT-01", "boot-guard"));
++      CpuDeadLoop ();
++    }
++    DEBUG ((DEBUG_INFO, "HbBootGuard: проверка M5 из PlatformBootManagerAfterConsole\n"));
++    GuardStatus = BootGuard->CheckBootMedia ();
++    // M5 halts on every failed check; a returned error means it did not run.
++    if (EFI_ERROR (GuardStatus)) {
++      DEBUG ((DEBUG_ERROR, "HbBootGuard: M5 вернул ошибку без останова (%r)\n", GuardStatus));
++    }
++    GuardStatus = BootGuard->TakeOverBootRoute ();
++    if (EFI_ERROR (GuardStatus)) {
++      DEBUG ((DEBUG_ERROR, "HbBootGuard: собственный маршрут: %r\n", GuardStatus));
++      IoWrite8 (0x80, HB_POST_BOOT_GUARD);
++      DEBUG ((DEBUG_ERROR, "HB-HALT post=0x%02x code=%a reason=%a\n", HB_POST_BOOT_GUARD, "HB-BOOT-01", "boot-guard"));
++      CpuDeadLoop ();
++    }
++    return;
++  }
++#endif
++
+   BOOLEAN        ShellEnabled;
+   RETURN_STATUS  RetStatus;
+ 

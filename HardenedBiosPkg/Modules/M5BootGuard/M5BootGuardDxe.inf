@@ -1,0 +1,71 @@
+##
+# M5 BootGuard: собственный маршрут BDS, проверка MBR/обеих копий GPT/ESP,
+# разрешающий перечень ESP из манифеста и единственная загрузка UKI.
+#
+# Ядро (BootGuardCore.cpp) не зависит от EDK II и общее с host-тестами.
+# Точка вызова — PlatformBootManagerBeforeConsole/AfterConsole через протокол
+# HB_BOOT_GUARD (патч OvmfPkg 0006-m5-boot-guard-route.patch).
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = M5BootGuardDxe
+  FILE_GUID      = a7f3c2e8-4b16-4d92-8e05-1c6a9f3b7d24
+  MODULE_TYPE    = DXE_DRIVER
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = M5BootGuardEntry
+
+[Sources]
+  BootGuardCore.hpp
+  BootGuardCore.cpp
+  BootGuardInternal.hpp
+  BootMediaCheck.cpp
+  EspWalk.cpp
+  M5BootGuardDxe.cpp
+  ../../Library/HbSecManifestCheck/SecManifest.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  OvmfPkg/OvmfPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  DevicePathLib
+  MemoryAllocationLib
+  PcdLib
+  UefiBootManagerLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiLib
+  UefiRuntimeServicesTableLib
+  HbCryptoLib
+  HbManifestLib
+  HbTcgHaltLib
+
+[FixedPcd]
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfFdBaseAddress
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfFirmwareFdSize
+  gHbTokenSpaceGuid.PcdHbSecFvOffset
+  gHbTokenSpaceGuid.PcdHbSecFvSize
+
+[Guids]
+  gEfiEventReadyToBootGuid     ## CONSUMES
+  gEfiFileInfoGuid             ## CONSUMES
+  gEfiGlobalVariableGuid       ## CONSUMES
+
+[Protocols]
+  gEfiBlockIoProtocolGuid         ## CONSUMES
+  gEfiDevicePathProtocolGuid      ## CONSUMES
+  gEfiSimpleFileSystemProtocolGuid ## CONSUMES
+  gEfiVariableArchProtocolGuid    ## CONSUMES
+
+[BuildOptions]
+  # Виртуальные интерфейсы; RTTI и исключения в изделии отключены.
+  GCC:*_*_*_CXX_FLAGS = -fno-rtti -fno-exceptions
+
+[Depex]
+  gEfiVariableArchProtocolGuid

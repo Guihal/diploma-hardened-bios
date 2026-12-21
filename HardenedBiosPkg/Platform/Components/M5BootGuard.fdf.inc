@@ -1,4 +1,9 @@
 ##
 # Интеграционный фрагмент M5BootGuard (FDF, секция DXEFV).
-# Владелец содержимого: U12. U1 создаёт пустой фрагмент.
+# Условие то же, что в M5BootGuard.dsc.inc: рабочий образ, кроме
+# диагностической сборки стенда.
 ##
+
+!if $(HB_DIAG_BUILD) == FALSE
+  INF HardenedBiosPkg/Modules/M5BootGuard/M5BootGuardDxe.inf
+!endif

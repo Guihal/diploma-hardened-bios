@@ -1,0 +1,84 @@
+diff --git a/OvmfPkg/Include/Protocol/HbBdsGuard.h b/OvmfPkg/Include/Protocol/HbBdsGuard.h
+new file mode 100644
+index 0000000..e90e6a3
+--- /dev/null
++++ b/OvmfPkg/Include/Protocol/HbBdsGuard.h
+@@ -0,0 +1,18 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++//
++// BDS-guard: M2DxeIntegrityDxe устанавливает протокол при входе, а
++// PlatformBootManagerAfterConsole вызывает его первым делом до аутентификации
++// (docs/architecture.md#modules). Отсутствие протокола в рабочем образе -
++// дефект сборки, а не выбор политики.
++//
++#pragma once
++#define HB_BDS_GUARD_GUID  {0x8f3c2d41,0x7b5a,0x4e19,{0xa6,0x42,0xd1,0x58,0x3c,0x9e,0x77,0x0b}}
++//
++// POST-код BDS-guard на стандартном порту 0x80. Заняты: 0x80 SEC (M1),
++// 0x81/0x83/0x84 TPM, 0x85 M2, 0x86 журнал (M7).
++//
++#define HB_POST_BDS_GUARD  0x87
++typedef struct {
++  EFI_STATUS (EFIAPI *RunM2Integrity)(VOID);
++  VOID *Context;
++} HB_BDS_GUARD;
+diff --git a/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c b/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c
+index fbcec5e..f4f6c75 100644
+--- a/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c
++++ b/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c
+@@ -10,6 +10,10 @@
+ #ifdef HB_DIAG_BUILD
+ #include <Protocol/HbConsoleTest.h>
+ #endif
++#ifndef HB_DIAG_BUILD
++#include <Protocol/HbBdsGuard.h>
++#include <Library/IoLib.h>
++#endif
+ #include <Guid/RootBridgesConnectedEventGroup.h>
+ #include <Guid/SerialPortLibVendor.h>
+ #include <Protocol/FirmwareVolume2.h>
+@@ -1673,6 +1677,44 @@ PlatformBootManagerAfterConsole (
+   }
+ #endif
+ 
++  //
++  // M2 runs here, before authentication and before any boot option: this is
++  // the first check on the BDS route (docs/architecture.md#modules). M2 owns
++  // its own halt (POST 0x85); the guard only halts when M2 is not routed at all,
++  // because that is a build defect, not a policy choice.
++  //
++#ifndef HB_DIAG_BUILD
++  {
++    EFI_GUID      BdsGuardGuid = HB_BDS_GUARD_GUID;
++    HB_BDS_GUARD  *BdsGuard = NULL;
++    EFI_STATUS    GuardStatus;
++
++    GuardStatus = gBS->LocateProtocol (&BdsGuardGuid, NULL, (VOID **)&BdsGuard);
++    if (!EFI_ERROR (GuardStatus) && ((BdsGuard == NULL) || (BdsGuard->RunM2Integrity == NULL))) {
++      GuardStatus = EFI_LOAD_ERROR;
++    }
++    if (EFI_ERROR (GuardStatus)) {
++      DEBUG ((DEBUG_ERROR, "HbBdsGuard: M2DxeIntegrity не найден (%r)\n", GuardStatus));
++      IoWrite8 (0x80, HB_POST_BDS_GUARD);
++      // HbTcgHaltLib owns this halt rule, but linking it here would change
++      // PlatformBootManagerLib.inf, which the guard must not do. Repeat only
++      // the observable form: POST code, debugcon line, dead loop.
++      DEBUG ((DEBUG_ERROR, "HB-HALT post=0x%02x code=%a reason=%a\n", HB_POST_BDS_GUARD, "HB-DXE-01", "bds-guard"));
++      CpuDeadLoop ();
++    }
++    DEBUG ((DEBUG_INFO, "HbBdsGuard: проверка M2 из PlatformBootManagerAfterConsole\n"));
++    GuardStatus = BdsGuard->RunM2Integrity ();
++    //
++    // M2 halts on every failed check, so a returned error means the check did
++    // not complete. The ReadyToBoot backstop re-runs it; do not add a second
++    // halt path with a foreign POST code here.
++    //
++    if (EFI_ERROR (GuardStatus)) {
++      DEBUG ((DEBUG_ERROR, "HbBdsGuard: M2 вернул ошибку без останова (%r)\n", GuardStatus));
++    }
++  }
++#endif
++
+   //
+   // Perform some platform specific connect sequence
+   //

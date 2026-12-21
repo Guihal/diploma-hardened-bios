@@ -1,0 +1,28 @@
+##
+# Host-тесты ядра M9 InventoryGuard: сверка состава аппаратуры с манифестом.
+# Собирается и исполняется tools/hb/test.py --suite m9inventoryguard.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = M9InventoryGuardHostTest
+  FILE_GUID      = 830b6bf4-bac6-4954-a8bf-14ecdfaff971
+  MODULE_TYPE    = HOST_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = UefiTestMain
+
+[Sources]
+  M9InventoryGuardHostTest.cpp
+  M9InventoryGuardTests.hpp
+  ../../../Modules/M9InventoryGuard/M9InventoryGuardCore.cpp
+  ../../../Modules/M9InventoryGuard/M9InventoryGuardCore.hpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  UnitTestFrameworkPkg/UnitTestFrameworkPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  UnitTestLib

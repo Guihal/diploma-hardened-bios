@@ -1,0 +1,30 @@
+##
+# Host-тесты ядра M5 BootGuard: GPT/MBR, поиск ESP, разрешающий перечень ESP.
+# Собирается и исполняется tools/hb/test.py --suite bootguard.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = BootGuardHostTest
+  FILE_GUID      = c4d8e1f6-2a73-4b95-8e10-7f5c3d9a6b28
+  MODULE_TYPE    = HOST_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = UefiTestMain
+
+[Sources]
+  BootGuardHostTest.cpp
+  GptFixture.hpp
+  GptTests.hpp
+  EspAllowListTests.hpp
+  ../../../Modules/M5BootGuard/BootGuardCore.cpp
+  ../../../Modules/M5BootGuard/BootGuardCore.hpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  UnitTestFrameworkPkg/UnitTestFrameworkPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  UnitTestLib

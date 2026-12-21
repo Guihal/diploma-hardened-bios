@@ -1,4 +1,9 @@
 ##
 # Интеграционный фрагмент M9InventoryGuard (FDF, секция DXEFV).
-# Владелец содержимого: U11. U1 создаёт пустой фрагмент.
+# Условие то же, что в M9InventoryGuard.dsc.inc: рабочий образ, кроме
+# диагностической сборки стенда.
 ##
+
+!if $(HB_DIAG_BUILD) == FALSE
+  INF HardenedBiosPkg/Modules/M9InventoryGuard/M9InventoryGuard.inf
+!endif

@@ -1,0 +1,68 @@
+##
+# M9 InventoryGuard: контроль состава аппаратуры (PCI/PCIe и накопители).
+#
+# DXE-драйвер устанавливает протокол HB_INVENTORY_GUARD; проверку запускает M5
+# из PlatformBootManagerAfterConsole после подключения контроллеров и до своих
+# проверок носителя (M9 реагирует раньше M5, T-HW-2).
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = M9InventoryGuard
+  FILE_GUID      = 1f92cd4d-f8b5-4cfc-9db6-b198a92f8bff
+  MODULE_TYPE    = DXE_DRIVER
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = M9InventoryGuardEntry
+
+[Sources]
+  M9InventoryGuard.cpp
+  InventorySources.cpp
+  M9InventoryGuardCore.cpp
+  M9InventoryGuardCore.hpp
+  M9InventoryGuardInternal.hpp
+  ../../Library/HbSecManifestCheck/SecManifest.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  OvmfPkg/OvmfPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  DevicePathLib
+  MemoryAllocationLib
+  PcdLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiRuntimeServicesTableLib
+  HbManifestLib
+  HbTcgHaltLib
+  IntrinsicLib
+
+[Protocols]
+  gEfiPciRootBridgeIoProtocolGuid    ## CONSUMES
+  gEfiPciIoProtocolGuid             ## CONSUMES
+  gEfiBlockIoProtocolGuid           ## CONSUMES
+  gEfiDiskIoProtocolGuid            ## CONSUMES
+  gVirtioDeviceProtocolGuid         ## CONSUMES
+  gEfiAtaPassThruProtocolGuid       ## CONSUMES
+  gEfiNvmExpressPassThruProtocolGuid ## CONSUMES
+  gEfiExtScsiPassThruProtocolGuid   ## CONSUMES
+
+[FixedPcd]
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfFdBaseAddress
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfFirmwareFdSize
+  gHbTokenSpaceGuid.PcdHbSecFvOffset
+  gHbTokenSpaceGuid.PcdHbSecFvSize
+
+[Depex]
+  gEfiPciRootBridgeIoProtocolGuid
+
+[BuildOptions]
+  # Виртуальные интерфейсы; RTTI и исключения в изделии отключены.
+  GCC:*_*_*_CXX_FLAGS = -fno-rtti -fno-exceptions

@@ -1,0 +1,2 @@
+# Preserve CRLF in EDK II patch hunks.
+patches/edk2/*.patch -text whitespace=cr-at-eol

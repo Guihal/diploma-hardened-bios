@@ -1,0 +1,58 @@
+##
+# M6 ImageGate: подпись и тройной дайджест UKI при LoadImage.
+#
+# NULL-библиотека с CONSTRUCTOR. Подключается только через
+# `NULL|HardenedBiosPkg/Modules/M6ImageGate/M6ImageGate.inf` в
+# <LibraryClasses> SecurityStubDxe: обработчик обязан попасть в ту же
+# Security2-таблицу DxeSecurityManagementLib, что и у SecurityStubDxe
+# (у каждого драйвера своя копия таблицы). Отдельным DXE-драйвером M6
+# работать не может. Отдельного INF в FDF у NULL-библиотеки нет.
+#
+# Образец структуры: SecurityPkg/Library/DxeImageVerificationLib.
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = M6ImageGate
+  FILE_GUID      = 9fbe219a-3edf-4f09-bb9a-cce0cc9fb84e
+  MODULE_TYPE    = DXE_DRIVER
+  VERSION_STRING = 0.1
+  LIBRARY_CLASS  = NULL|DXE_DRIVER DXE_RUNTIME_DRIVER DXE_SMM_DRIVER UEFI_APPLICATION UEFI_DRIVER
+  CONSTRUCTOR    = M6ImageGateConstructor
+
+[Sources]
+  M6ImageGate.cpp
+  M6ImageGateCore.cpp
+  M6ImageGateCore.hpp
+  ../../Library/HbSecManifestCheck/SecManifest.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  OvmfPkg/OvmfPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  PcdLib
+  SecurityManagementLib
+  UefiBootServicesTableLib
+  HbCryptoLib
+  HbManifestLib
+  HbTcgHaltLib
+
+[Protocols]
+  gEfiFirmwareVolume2ProtocolGuid   ## CONSUMES
+
+[FixedPcd]
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfFdBaseAddress
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfFirmwareFdSize
+  gHbTokenSpaceGuid.PcdHbSecFvOffset
+  gHbTokenSpaceGuid.PcdHbSecFvSize
+
+[BuildOptions]
+  # Виртуальные интерфейсы; RTTI и исключения в изделии отключены.
+  GCC:*_*_*_CXX_FLAGS = -fno-rtti -fno-exceptions
