@@ -13,14 +13,17 @@
 [Сборка, стенд и границы доверия](firmware.md)
 
 ## Unresolved
-- **Host-test INF/исходники согласованы, остаток (21.12.2026, изолированная сборка fresh extract):**
-  JournalHostTest.cpp теперь включает все 6 .cpp ядра журнала (владелец — cpp, INF без дублей),
-  SecHostTest.inf перечисляет GuidedSection.cpp и SecManifest.cpp. Компиляция и линковка
-  всех host-тестов проходят. **Остаток:** (1) ManifestHostTest.cpp:175 — устаревшее ожидание
-  `sizeof(Manifest)==26992`, фактический ABI v2 даёт 43120 (= реальный размер HbManifest.bin в
-  сборке 43120 Б); (2) SecHostTest — AddressSanitizer heap-buffer-overflow в
-  SecHostTest.cpp:116 (AppendFile), реальный дефект фикстуры. Не закрыто в этом проходе:
-  возврат к UNIT-5.7.
+- **Сборка и живой путь восстановлены (21.12.2026, 5b6d460 + 7ce86d5):** согласованы
+  [Sources]/include host-тестов (Journal все 6 .cpp, Sec GuidedSection/SecManifest,
+  Manifest pinned sizeof(Manifest)=43120, Sec FV под N+1 копий); восстановлен build.py
+  --manifest (двухпроходная сборка, baseline 6738db8); возвращены SET PCD границ SEC FV;
+  M10 провижинит NV-индексы до Initialize; эпоха журнала M7 из GetRandom, а не из
+  зарезервированного LockoutKey. Живьём: build → release.py manifest (dxe=87) →
+  build --manifest → стенд: HB-E2E-OK phase=bds, JOURNAL-OK state=Consistent, HB-HALT ×0;
+  host suite all TEST-OK. Остаток: T-SB-6 конфликт источников (Phase Completed +
+  SetupMode=1: halt M11 0x8C vs HB-NVR-04 M2) — решить в 5.7; HB-SB-01 живьём не
+  подтверждён; HB-BOOT-02/T-BOOT-3 и StartImage недостижимы (нет вызывающего BootUki);
+  Depex M7 без gHbSecureStoreProtocolGuid (работает через protocol notify) — усилить.
 - **UNIT-5.6 (M11 KeyEnrollDxe) закрыт гейтом (21.12.2026):** implementation-critic
   ok:true, class:none (job-536949bd, subq-savant). Реализация: DXE_DRIVER зачисления
   ключей Secure Boot из манифеста — единственный владелец зачисления (D23); путь
