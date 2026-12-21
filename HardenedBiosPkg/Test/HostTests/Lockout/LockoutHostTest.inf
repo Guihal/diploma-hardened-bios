@@ -1,0 +1,32 @@
+##
+# Host-тесты U7: автомат блокировки M4 и ядро аутентификации M3.
+# Собирается и исполняется tools/hb/test.py --suite lockout.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = LockoutHostTest
+  FILE_GUID      = 8e2c6a41-3f75-4d09-b8a6-1c5e7f2d904b
+  MODULE_TYPE    = HOST_APPLICATION
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = UefiTestMain
+
+[Sources]
+  LockoutHostTest.cpp
+  ../../../Library/HbLockoutCore/HbLockoutCore.cpp
+  ../../../Modules/M3AuthProvider/HbAuthCore.cpp
+  ../../../Modules/M3AuthProvider/AuthPolicy.cpp
+  ../../../Modules/M3AuthProvider/AuthLogin.cpp
+  ../../../Modules/M3AuthProvider/AuthProvision.cpp
+  ../../../Modules/M3AuthProvider/AuthAdmin.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  UnitTestFrameworkPkg/UnitTestFrameworkPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  UnitTestLib
+  HbCryptoLib

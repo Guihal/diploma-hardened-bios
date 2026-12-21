@@ -1,0 +1,19 @@
+##
+# HbLockoutCore: чистое ядро автомата задержек и блокировки M4.
+# Не зависит от EDK II; компилируется в M3 AuthProvider и host-тесты.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = HbLockoutCore
+  FILE_GUID      = 2d8a41c7-5b93-4e60-8a17-9c4e2f6b0d35
+  MODULE_TYPE    = BASE
+  VERSION_STRING = 0.1
+  LIBRARY_CLASS  = HbLockoutCoreLib
+
+[Sources]
+  HbLockoutCore.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec

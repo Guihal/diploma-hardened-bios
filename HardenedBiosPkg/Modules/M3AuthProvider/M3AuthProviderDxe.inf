@@ -1,0 +1,67 @@
+##
+# M3 AuthProvider: предзагрузочная аутентификация, роли, провижининг.
+# Ядро HbAuthCore.cpp общее с host-тестами; M4 HbLockoutCoreLib подключается
+# как библиотека. Диагностическая консоль компилируется только при
+# HB_DIAG_BUILD.
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = M3AuthProviderDxe
+  FILE_GUID      = 3a9e7c14-8b62-4d05-9f31-6c2a0e5d847b
+  MODULE_TYPE    = DXE_DRIVER
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = M3AuthProviderEntry
+
+[Sources]
+  HbAuthCore.cpp
+  AuthPolicy.cpp
+  AuthLogin.cpp
+  AuthProvision.cpp
+  AuthAdmin.cpp
+  ../../Library/HbSecManifestCheck/HbSecCheckCore.cpp
+  ../../Library/HbSecManifestCheck/SecManifest.cpp
+  ../../Library/HbSecManifestCheck/GuidedSection.cpp
+  M3AuthProviderDxe.cpp
+  ../../Library/HbJournalCore/HbJournalFormat.cpp
+  ../../Library/HbJournalCore/JournalSnapshot.cpp
+  ../../Library/HbJournalCore/JournalFields.cpp
+  ../../Test/DiagApps/AuthConsole/AuthConsole.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  OvmfPkg/OvmfPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MemoryAllocationLib
+  PrintLib
+  PcdLib
+  QemuFwCfgLib
+  TimerLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiRuntimeServicesTableLib
+  HbCryptoLib
+  HbLockoutCoreLib
+  HbManifestLib
+
+[FixedPcd]
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfFdBaseAddress
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfFirmwareFdSize
+  gHbTokenSpaceGuid.PcdHbSecFvOffset
+  gHbTokenSpaceGuid.PcdHbSecFvSize
+
+[BuildOptions]
+  # Виртуальные интерфейсы; RTTI и исключения в изделии отключены.
+  # Флаги только для C++: C-файлы (AutoGen.c) остаются под -Werror.
+  GCC:*_*_*_CXX_FLAGS = -fno-rtti -fno-exceptions
+
+[Protocols]
+  gEfiGraphicsOutputProtocolGuid
+
+[Depex]
+  gEfiTcg2ProtocolGuid

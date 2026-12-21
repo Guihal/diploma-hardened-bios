@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+#pragma once
+#include "AuthVault.hpp"
+#include "AuthPlatform.hpp"
+#include "AuthConsoleIo.hpp"
+
+namespace hb {
+template <typename GuidType>
+GuidType GuidFromBytes(const std::uint8_t (&bytes)[16])
+{
+  GuidType guid;
+  for (std::size_t i = 0; i < sizeof(guid); ++i) {
+    reinterpret_cast<std::uint8_t*>(&guid)[i] = bytes[i];
+  }
+  return guid;
+}
+
+// --- Сборка M3 -------------------------------------------------------------
+
+struct M3Context {
+  EFI_HANDLE ImageHandle;
+  EFI_EVENT SecureStoreEvent;
+  EFI_EVENT JournalEvent;
+  VOID* SecureStoreRegistration;
+  VOID* JournalRegistration;
+  bool Started;
+};
+
+struct AuthServices {
+  M10AuthVault vault;
+  StoreEntropy entropy;
+  FvManifestSource manifest;
+  M7AuthJournal journal;
+  TimerAuthClock clock;
+  ConsoleCredentialIo console;
+  AuthCore core;
+  AuthProviderProtocol protocol{};
+
+  AuthServices(ISecureStore& store, IJournal& log)
+    : vault(store), entropy(store), journal(log), core(vault, manifest, journal, clock, console, entropy)
+  {
+    protocol.Signature = kAuthProtocolSignature;
+    protocol.Service = &core;
+  }
+};
+
+
+} // namespace hb

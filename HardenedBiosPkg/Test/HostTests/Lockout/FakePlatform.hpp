@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+#pragma once
+
+namespace {
+class FakeJournal final : public IAuthJournal {
+ public:
+  struct Event {
+    HbEventCode code;
+    AuthRole role;
+    bool adminRights;
+    std::uint8_t result;
+  };
+  std::vector<Event> events;
+  bool failNext = false;
+
+  HbResult<void> Record(HbEventCode code, AuthRole role, bool adminRights,
+                        std::uint8_t result) override
+  {
+    if (failNext) {
+      failNext = false;
+      return HbResult<void>::Fail(HbError::JournalCorrupt);
+    }
+    events.push_back(Event { code, role, adminRights, result });
+    return HbResult<void>::Ok();
+  }
+
+  int Count(HbEventCode code) const
+  {
+    int total = 0;
+    for (const Event& event : events) {
+      total += event.code == code ? 1 : 0;
+    }
+    return total;
+  }
+};
+
+class FakeClock final : public IAuthClock {
+ public:
+  std::uint64_t sleptMilliseconds = 0;
+  bool failed = false;
+
+  bool WaitSecond() override
+  {
+    sleptMilliseconds += 1000;
+    return !failed;
+  }
+};
+
+class FakeIo final : public IAuthCredentialIo {
+ public:
+  struct Input {
+    std::string text;
+    AuthStatus status;
+  };
+  std::vector<Input> inputs;
+  std::size_t next = 0;
+  int delays = 0;
+  int delaysAtPrompt = 0;
+  bool cancelDelay = false;
+
+  AuthStatus ReadSecret(AuthRole role, std::uint8_t* out, std::size_t max,
+                        std::size_t& outLength) override
+  {
+    (void)role;
+    delaysAtPrompt = delays;
+    outLength = 0;
+    if (next >= inputs.size()) {
+      return AuthStatus::IdleTimeout;
+    }
+    const Input& input = inputs[next++];
+    if (input.status != AuthStatus::Success) {
+      return input.status;
+    }
+    const std::size_t length = input.text.size() < max ? input.text.size() : max;
+    std::memcpy(out, input.text.data(), length);
+    outLength = length;
+    return AuthStatus::Success;
+  }
+
+
+  bool ShowDelay(std::uint32_t remaining) override
+  {
+    (void)remaining;
+    ++delays;
+    return cancelDelay;
+  }
+};
+
+class FakeEntropy final : public IAuthEntropy {
+ public:
+  std::uint8_t next = 0x10;
+
+  HbResult<void> Fill(std::uint8_t* data, std::size_t size) override
+  {
+    for (std::size_t i = 0; i < size; ++i) {
+      data[i] = static_cast<std::uint8_t>(next++);
+    }
+    return HbResult<void>::Ok();
+  }
+};
+
+} // namespace
