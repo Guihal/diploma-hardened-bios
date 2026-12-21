@@ -79,6 +79,7 @@ enum class HbError : std::uint16_t {
   ManifestReservedNotZero,    // MANIFEST-RESERVED
   ManifestInvalidAttribute,   // MANIFEST-ATTRIBUTE
   ManifestInvalidText,        // MANIFEST-TEXT
+  ManifestIncomplete,         // MANIFEST-INCOMPLETE
   EventUnknown,               // EVENT-UNKNOWN
   BufferTooSmall,             // BUFFER-TOO-SMALL
   InvalidArgument,            // INVALID-ARGUMENT
