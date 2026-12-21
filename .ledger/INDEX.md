@@ -13,6 +13,11 @@
 [Сборка, стенд и границы доверия](firmware.md)
 
 ## Unresolved
+- **U12 (послеаутентификационный конвейер BDS) делегирован (21.12.2026):** job-b0f4397d
+  (task, subq-savant, TASK-u5-8-u12-continuation.md). Цель: в PlatformBootManagerAfterConsole
+  после M2 — вход M3 (один скрытый пароль), при успехе BootGuard->BootUki() (M5: UKI из ESP →
+  ReadyToBoot → LoadImage/StartImage). Факты: HB_BOOT_GUARD уже содержит BootUki, M3 ставит
+  auth-протокол, вызывающего нет; патчи 0004/0005 не подключают аутентификацию. Гейт после отчёта.
 - **Сборка и живой путь восстановлены (21.12.2026, 5b6d460 + 7ce86d5):** согласованы
   [Sources]/include host-тестов (Journal все 6 .cpp, Sec GuidedSection/SecManifest,
   Manifest pinned sizeof(Manifest)=43120, Sec FV под N+1 копий); восстановлен build.py
