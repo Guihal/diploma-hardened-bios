@@ -38,6 +38,12 @@
   swtpm показывает TPM_RC_FAILURE (0x101) на первой команде старта, затем RC=0; чистая цепочка
   проходит всегда — состояние TPM/жизненный цикл стенда, не изолировано; (5) T-SB-6 (конфликт
   источников) и Depex M7 — ждут решения владельца.
+  **Ремонт по гейту результата (воркер job-07c56d91):** RA — при блокировке пользователя
+  BootLogin переключает вход на администратора, останов только при его отказе
+  (IAuthCredentialIo::SwitchLoginRole, host BootLoginStopsOnLockout обновлён);
+  RB — --uki-tamper портит PE CheckSum вне Authenticode-хеша, живой прогон дал
+  HB-BOOT-02 reason=uki-digest без загрузки ОС. Живой retry неверного пароля остаётся
+  неподтверждённым из-за HB-TPM-04 (Q2).
 - **U12 (послеаутентификационный конвейер BDS) делегирован (21.12.2026):** job-b0f4397d
   (task, subq-savant, TASK-u5-8-u12-continuation.md). Цель: в PlatformBootManagerAfterConsole
   после M2 — вход M3 (один скрытый пароль), при успехе BootGuard->BootUki() (M5: UKI из ESP →
