@@ -241,7 +241,9 @@ std::vector<std::uint8_t> MakeSecFv(
   bool largeFile = false
 )
 {
-  std::vector<std::uint8_t> fv = MakeFv();
+  // Манифест ABI v2 занимает ~43120 Б: под N+1 копий (основной файл + extraFiles)
+  // нужен буфер больше одной страницы 64K, иначе AppendFile выходит за границы.
+  std::vector<std::uint8_t> fv = MakeFv(kImageSize * (1 + extraFiles));
   const std::uint8_t freeformGuid[16] = {0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
                                         0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F, 0x50};
   const std::vector<std::uint8_t> payload = rawSection ? MakeRawSection(manifestImage) : manifestImage;

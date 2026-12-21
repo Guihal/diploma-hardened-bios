@@ -19,8 +19,14 @@ extern "C" {
 #include <HbJournalCore.hpp>
 
 // Один исходник на прошивку и host-тест (правило двух поверхностей).
+// Владелец журнальных исходников здесь — cpp: все файлы ядра перечислены
+// включениями, INF содержит только JournalHostTest.cpp.
 #include "../../Library/HbJournalCore/HbJournalFormat.cpp"
 #include "../../Library/HbJournalCore/HbJournalCore.cpp"
+#include "../../Library/HbJournalCore/JournalWindow.cpp"
+#include "../../Library/HbJournalCore/JournalCommit.cpp"
+#include "../../Library/HbJournalCore/JournalSnapshot.cpp"
+#include "../../Library/HbJournalCore/JournalFields.cpp"
 
 #define UNIT_TEST_NAME     "Hardened BIOS journal"
 #define UNIT_TEST_VERSION  "0.1"

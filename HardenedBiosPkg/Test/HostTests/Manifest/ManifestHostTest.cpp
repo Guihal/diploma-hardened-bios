@@ -172,7 +172,7 @@ LayoutIsPinned(
   IN UNIT_TEST_CONTEXT Context
   )
 {
-  UT_ASSERT_EQUAL(sizeof(Manifest), 26992u);
+  UT_ASSERT_EQUAL(sizeof(Manifest), 43120u);
   UT_ASSERT_EQUAL(sizeof(ManifestHeader), 112u);
   UT_ASSERT_EQUAL(sizeof(DigestTriple), 128u);
   UT_ASSERT_EQUAL(sizeof(RangeDigest), 144u);
