@@ -20,6 +20,7 @@ extern "C" {
 
 #include "GptTests.hpp"
 #include "EspAllowListTests.hpp"
+#include "SealPolicyTests.hpp"
 
 EFI_STATUS
 EFIAPI
@@ -30,6 +31,7 @@ UefiTestMain(
   UNIT_TEST_FRAMEWORK_HANDLE framework = NULL;
   UNIT_TEST_SUITE_HANDLE gptSuite = NULL;
   UNIT_TEST_SUITE_HANDLE espSuite = NULL;
+  UNIT_TEST_SUITE_HANDLE sealSuite = NULL;
 
   EFI_STATUS status = InitUnitTestFramework(&framework, UNIT_TEST_NAME, gEfiCallerBaseName, UNIT_TEST_VERSION);
   if (EFI_ERROR(status)) {
@@ -38,6 +40,9 @@ UefiTestMain(
   status = CreateUnitTestSuite(&gptSuite, framework, "GPT and MBR", "HbGpt", NULL, NULL);
   if (!EFI_ERROR(status)) {
     status = CreateUnitTestSuite(&espSuite, framework, "ESP allow list", "HbEsp", NULL, NULL);
+  }
+  if (!EFI_ERROR(status)) {
+    status = CreateUnitTestSuite(&sealSuite, framework, "Seal policy", "HbSeal", NULL, NULL);
   }
   if (EFI_ERROR(status)) {
     FreeUnitTestFramework(framework);
@@ -68,6 +73,13 @@ UefiTestMain(
   AddTestCase(espSuite, "Duplicate actual", "esp-duplicate", RejectsDuplicateActual, NULL, NULL, NULL);
   AddTestCase(espSuite, "Non-canonical actual", "esp-path", RejectsNonCanonicalActual, NULL, NULL, NULL);
   AddTestCase(espSuite, "Extra wins over missing UKI", "esp-order", ExtraWinsOverMissingUki, NULL, NULL, NULL);
+
+  AddTestCase(sealSuite, "Export and lock succeed", "seal-ok", SealProceedsOnSuccess, NULL, NULL, NULL);
+  AddTestCase(sealSuite, "Copy failure warns", "seal-export", SealWarnsWhenCopyFails, NULL, NULL, NULL);
+  AddTestCase(sealSuite, "Corrupt journal halts", "seal-journal", SealHaltsOnCorruptJournal, NULL, NULL, NULL);
+  AddTestCase(sealSuite, "Corrupt journal beats lock", "seal-order", SealCorruptJournalBeatsLockFailure, NULL, NULL, NULL);
+  AddTestCase(sealSuite, "Lock failure halts", "seal-lock", SealHaltsWhenLockFails, NULL, NULL, NULL);
+  AddTestCase(sealSuite, "Verified journal, lock fails", "seal-lock-verified", SealHaltsWhenVerifiedButLockFails, NULL, NULL, NULL);
 
   status = RunAllTestSuites(framework);
   FreeUnitTestFramework(framework);

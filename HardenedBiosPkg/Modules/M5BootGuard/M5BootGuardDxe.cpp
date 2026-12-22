@@ -291,17 +291,30 @@ void SealBeforeStart()
   }
 
   const HbResult<void> exported = journal->Journal->Export();
-  if (!exported) {
-    if (!journal->Journal->Verify()) {
+  const bool exportSucceeded = static_cast<bool>(exported);
+  bool journalVerified = true;
+  if (!exportSucceeded) {
+    journalVerified = static_cast<bool>(journal->Journal->Verify());
+  }
+  bool lockSucceeded = false;
+  if (exportSucceeded || journalVerified) {
+    lockSucceeded = static_cast<bool>(store->Store->Lock());
+  }
+  switch (hb::bootguard::DecideSeal(exportSucceeded, journalVerified, lockSucceeded)) {
+    case hb::bootguard::SealDecision::HaltJournalCorrupt:
       Halt(kPostBootUki, HbError::JournalCorrupt, "export");
-    }
-    DEBUG((DEBUG_WARN, "M5-BOOT-SEAL export=%a journal=ok\n", HbErrorCode(exported.Error())));
+      break;
+    case hb::bootguard::SealDecision::HaltTpmUnavailable:
+      Halt(kPostBootUki, HbError::TpmUnavailable, "lock");
+      break;
+    case hb::bootguard::SealDecision::WarnExportFailed:
+      DEBUG((DEBUG_WARN, "M5-BOOT-SEAL export=%a journal=ok\n", HbErrorCode(exported.Error())));
+      DEBUG((DEBUG_INFO, "M5-BOOT-SEAL export=0 lock=1\n"));
+      break;
+    case hb::bootguard::SealDecision::Proceed:
+      DEBUG((DEBUG_INFO, "M5-BOOT-SEAL export=1 lock=1\n"));
+      break;
   }
-  const HbResult<void> locked = store->Store->Lock();
-  if (!locked) {
-    Halt(kPostBootUki, HbError::TpmUnavailable, "lock");
-  }
-  DEBUG((DEBUG_INFO, "M5-BOOT-SEAL export=%u lock=1\n", exported ? 1u : 0u));
 }
 
 EFI_STATUS EFIAPI BootUki(VOID)

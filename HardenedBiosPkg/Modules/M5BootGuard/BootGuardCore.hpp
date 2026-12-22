@@ -138,4 +138,22 @@ HbError MatchEspEntries(const EspEntry* expected, std::size_t expectedCount,
 /// Совпадение тройки дайджестов (Стрибог-256, SHA-256, SHA-512).
 bool DigestMatches(const DigestTriple& expected, const DigestTriple& actual);
 
+// --- Закрытие доверия перед запуском UKI ------------------------------------
+
+/// Итог политики «Export -> Lock» (docs/architecture.md #boot, #journal):
+/// - отказ основной записи (и экспорт, и проверка журнала неудачны) запрещает
+///   запуск, и это решение важнее неудачи Lock;
+/// - отказ Lock запрещает запуск;
+/// - сбой только справочной копии при исправном журнале - предупреждение.
+enum class SealDecision : std::uint8_t {
+  Proceed = 0,         ///< обе операции успешны
+  WarnExportFailed,    ///< журнал исправен, справочная копия не записана
+  HaltJournalCorrupt,  ///< основная запись не подтверждена
+  HaltTpmUnavailable,  ///< не удалось закрыть доступ к TPM
+};
+
+/// Чистая политика закрытия доверия. Порядок проверок сохранён:
+/// при неподтверждённом журнале решение не зависит от Lock.
+SealDecision DecideSeal(bool exportSucceeded, bool journalVerified, bool lockSucceeded);
+
 } // namespace hb::bootguard

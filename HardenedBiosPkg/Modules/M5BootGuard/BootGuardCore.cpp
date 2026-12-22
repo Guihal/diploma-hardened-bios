@@ -362,4 +362,17 @@ bool DigestMatches(const DigestTriple& expected, const DigestTriple& actual)
   return hb::DigestTripleMatches(expected, actual);
 }
 
+SealDecision DecideSeal(bool exportSucceeded, bool journalVerified, bool lockSucceeded)
+{
+  // Неподтверждённая основная запись запрещает запуск раньше, чем проверяется
+  // Lock: в этом состоянии нельзя ни продолжать, ни опираться на закрытие TPM.
+  if (!exportSucceeded && !journalVerified) {
+    return SealDecision::HaltJournalCorrupt;
+  }
+  if (!lockSucceeded) {
+    return SealDecision::HaltTpmUnavailable;
+  }
+  return exportSucceeded ? SealDecision::Proceed : SealDecision::WarnExportFailed;
+}
+
 } // namespace hb::bootguard

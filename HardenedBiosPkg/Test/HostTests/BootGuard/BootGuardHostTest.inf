@@ -16,6 +16,7 @@
   GptFixture.hpp
   GptTests.hpp
   EspAllowListTests.hpp
+  SealPolicyTests.hpp
   ../../../Modules/M5BootGuard/BootGuardCore.cpp
   ../../../Modules/M5BootGuard/BootGuardCore.hpp
 

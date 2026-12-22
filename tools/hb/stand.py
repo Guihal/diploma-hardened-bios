@@ -1,5 +1,8 @@
 """Жизненный цикл изолированной пары QEMU и swtpm."""
+import fcntl
+import os
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -21,6 +24,34 @@ def _wait_socket(path, timeout):
             return
         time.sleep(0.1)
     raise RuntimeError(f"не появился сокет {path}")
+
+
+def _die_with_parent():
+    """Потомок не переживает аварийно завершённый harness (SIGKILL, timeout).
+
+    Без этого брошенный прогон оставляет swtpm и QEMU: следующий прогон
+    подключается к чужому TPM, два владельца перемешивают команды и TPM
+    уходит в failure mode (наблюдаемый HB-TPM-04 на PCR 6).
+    """
+    try:
+        import ctypes
+        libc = ctypes.CDLL("libc.so.6", use_errno=True)
+        libc.prctl(1, signal.SIGTERM, 0, 0, 0)  # PR_SET_PDEATHSIG
+    except OSError:
+        pass
+    if os.getppid() == 1:
+        os._exit(0)
+
+
+def _terminate(process, timeout):
+    if process is None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=timeout)
 
 
 # ESP выпуска начинается с LBA 2048 (disk-digests.json); сектор 512 байт.
@@ -200,6 +231,7 @@ class Stand:
         self.qemu = None
         self.swtpm = None
         self.sock = None
+        self.lock = None
 
     def __enter__(self):
         try:
@@ -209,6 +241,7 @@ class Stand:
             raise
 
     def _start(self):
+        self._acquire_lock()
         code = Path(self.code) if self.code else config.firmware_code(self.profile)
         if not code.exists():
             raise RuntimeError(f"нет прошивки: {code} (сначала tools/hb/build.py)")
@@ -218,7 +251,9 @@ class Stand:
             # Повторный старт после обрыва: TPM и образ переменных сохраняются.
             for name in ("debug.log", "serial.log", "console.ppm", "qemu.err", "swtpm.err", "swtpm.log"):
                 (self.work / name).unlink(missing_ok=True)
+            self._reap_stale_tpm()
         else:
+            self._reap_stale_tpm()
             shutil.rmtree(self.work, ignore_errors=True)
             self.work.mkdir(parents=True, exist_ok=True)
             self.tpm_dir.mkdir(parents=True, exist_ok=True)
@@ -236,8 +271,9 @@ class Stand:
             self.swtpm = subprocess.Popen(
                 ["swtpm", "socket", "--tpm2", "--tpmstate", f"dir={self.tpm_dir}",
                  "--ctrl", f"type=unixio,path={self.tpm_dir / 'swtpm.sock'}",
-                 "--log", f"file={self.work / 'swtpm.log'},level=1"],
-                stdout=self.swtpm_err, stderr=self.swtpm_err)
+                 "--log", f"file={self.work / 'swtpm.log'},level=5"],
+                stdout=self.swtpm_err, stderr=self.swtpm_err,
+                preexec_fn=_die_with_parent)
             _wait_socket(self.tpm_dir / "swtpm.sock", 10)
         if self.inject in SECTION_FAULTS:
             code = diagnostic.corrupt_section(self.profile, code, self.work, self.inject)
@@ -270,7 +306,8 @@ class Stand:
         qemu += ["-display", "none", *VGA_ARGS, "-net", "none", "-monitor", "none", "-serial", f"file:{self.work / 'serial.log'}",
                  "-qmp", f"unix:{self.work / 'qmp.sock'},server=on,wait=off",
                  "-debugcon", f"file:{self.debug_log}", "-global", "isa-debugcon.iobase=0x402"]
-        self.qemu = subprocess.Popen(qemu, stdout=self.qemu_err, stderr=self.qemu_err)
+        self.qemu = subprocess.Popen(qemu, stdout=self.qemu_err, stderr=self.qemu_err,
+                                     preexec_fn=_die_with_parent)
         self.sock = qmp_connect(self.work / "qmp.sock", 15)
         qmp_command(self.sock, {"execute": "qmp_capabilities"})
         tree = qmp_command(self.sock, {"execute": "human-monitor-command",
@@ -291,20 +328,69 @@ class Stand:
     def __exit__(self, *exc):
         if self.sock is not None:
             self.sock.close()
-        for process in (self.qemu, self.swtpm):
-            if process is None:
-                continue
-            process.terminate()
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=10)
+        _terminate(self.qemu, 10)
+        self._stop_tpm()
         for name in ("qemu_err", "swtpm_err"):
             stream = getattr(self, name, None)
             if stream is not None:
                 stream.close()
+        if self.lock is not None:
+            self.lock.close()
+            self.lock = None
         return False
+
+    def _acquire_lock(self):
+        """Один стенд на профиль: параллельные прогоны делят TPM и портят его."""
+        path = config.BUILD_ROOT / "run" / f"{self.profile}.stand.lock"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.lock = path.open("a")
+        try:
+            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            self.lock.close()
+            self.lock = None
+            raise RuntimeError(f"стенд {self.profile} уже используется другим процессом ({path})")
+
+    def _reap_stale_tpm(self):
+        """Убить брошенный swtpm этого стенда: иначе два QEMU делят один TPM."""
+        marker = f"--tpmstate dir={self.tpm_dir}"
+        try:
+            found = subprocess.run(["pgrep", "-f", marker], capture_output=True, text=True)
+        except FileNotFoundError:
+            return
+        pids = [int(value) for value in found.stdout.split() if value.strip()]
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        deadline = time.monotonic() + 5
+        while pids and time.monotonic() < deadline:
+            pids = [pid for pid in pids if Path(f"/proc/{pid}").exists()]
+            time.sleep(0.1)
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+    def _stop_tpm(self):
+        if self.swtpm is None:
+            return
+        ioctl = shutil.which("swtpm_ioctl")
+        control = self.tpm_dir / "swtpm.sock"
+        if ioctl and control.exists():
+            # Штатное завершение сохраняет согласованное состояние; SIGTERM -
+            # запасной путь, если swtpm уже не отвечает.
+            try:
+                subprocess.run([ioctl, "--unix", str(control), "-s"],
+                               capture_output=True, timeout=15)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        try:
+            self.swtpm.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            _terminate(self.swtpm, 10)
 
     def wait_phase(self, phase, timeout):
         return wait_phase(self, phase, timeout)
