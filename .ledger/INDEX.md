@@ -127,6 +127,11 @@
   не дефект продукта/harness. После reset+provision release-логин: M3-BOOT-OK → HB-INIT-READY 2/3
   (третий — гонка HB-TPM-04). Снимок q2A-provisioned перепровижинить/отбросить. Остаётся только
   гонка TPM-04 (отдельная) и политика терминальности.
+  **U12 принят product-validator (job-7055d050): ok:true, class:none** на чистой цепочке:
+  верный пароль → M3-BOOT-OK → HB-INIT-READY 2/2; неверный → ОС не грузится 4/4 (3 M3-BOOT-RETRY,
+  1 HB-TPM-04 из средовой гонки QEMU/swtpm, терминальное поведение). Остаток (не блокирующий):
+  гонка TPM средовая и может задеть верный пароль; политика терминальности при ошибке TPM —
+  решение владельца. Открыты также T-SB-6 и HB-SB-01.
 - **U12 (послеаутентификационный конвейер BDS) делегирован (21.12.2026):** job-b0f4397d
   (task, subq-savant, TASK-u5-8-u12-continuation.md). Цель: в PlatformBootManagerAfterConsole
   после M2 — вход M3 (один скрытый пароль), при успехе BootGuard->BootUki() (M5: UKI из ESP →
