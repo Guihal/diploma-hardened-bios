@@ -140,6 +140,11 @@
   HB-HALT 0x86 HB-TPM-01. Варианты требуют правки другого модуля (порядок diag-теста,
   release-only Depex, сознательный skip M7 в diag) — решение владельца/архитектуры.
   Правки не внесены, дерево чистое.
+  **HB-SB-01 (job-b5bdd073): не завершено — исчерпан бюджет задания (timedOut).** WIP воркера
+  (PkDrop diag-app + DSC/FDF/harness/stand) без вердикта: сохранён вне репозитория в
+  $B/tmp/pkdrop-wip (tracked.patch, pkdrop-untracked.tgz), дерево возвращено к гейтнутому HEAD.
+  Подход сменён на суженный: отдельно «применить WIP, проверить, собрать, host», затем отдельный
+  короткий live-прогон сценария.
 - **U12 (послеаутентификационный конвейер BDS) делегирован (21.12.2026):** job-b0f4397d
   (task, subq-savant, TASK-u5-8-u12-continuation.md). Цель: в PlatformBootManagerAfterConsole
   после M2 — вход M3 (один скрытый пароль), при успехе BootGuard->BootUki() (M5: UKI из ESP →
