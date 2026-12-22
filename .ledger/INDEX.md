@@ -45,7 +45,16 @@
   HB-BOOT-02 reason=uki-digest без загрузки ОС. Живой retry неверного пароля остаётся
   неподтверждённым из-за HB-TPM-04 (Q2).
   **Гейт результата: ok:true, class:none (job-e403ebd2, свежий после ремонта).** Поставка U12
-  закоммичена 29dcceb (26 путей); product-validator запущен (job-16cffaed).
+  закоммичена 29dcceb (26 путей).
+  **Product-validator: ok:false, negative-path-broken (job-16cffaed). U12 НЕ принят.** Неверный
+  пароль живьём даёт HB-TPM-04 (post 0x84, PCR=6 Type=6) вместо M3-BOOT-RETRY; верный пароль на
+  том же артефакте доходит до ядра (M5-BOOT-SEAL export=1 lock=1 → HB-INIT-READY). Открыто Q2
+  (HB-TPM-04: состояние TPM/жизненный цикл стенда; архитектура #lockout/#journal требует
+  терминального отказа при ошибке TPM, бриф U12 п.3 ждёт retry — конфликт источников заявлен
+  владельцу). План живёт ревизиями 6–11: гейты критика rev 7 ok:false → rev 8 ok:false →
+  rev 9 ok:false → rev 10 ok:false → rev 11; бюджет plan-гейта исчерпан, остаток переносится в
+  ремонт результата. HB-SB-01: owner-blocked остаток (--drop-pk делает varstore невалидным).
+  Admin-fallback: host-only (живой путь блокирует Q2).
 - **U12 (послеаутентификационный конвейер BDS) делегирован (21.12.2026):** job-b0f4397d
   (task, subq-savant, TASK-u5-8-u12-continuation.md). Цель: в PlatformBootManagerAfterConsole
   после M2 — вход M3 (один скрытый пароль), при успехе BootGuard->BootUki() (M5: UKI из ESP →
