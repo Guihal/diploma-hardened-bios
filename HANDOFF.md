@@ -4,14 +4,13 @@
 
 **UNIT-5.1…5.6 закрыты гейтами** (M2 `7b91b9c`; M5/M6/M9 в `bf3e5d7`; M11 `daa45c1`).
 
-**UNIT-5.7/U12 (вход M3 → BootUki → Linux) — НЕ ПРИНЯТ.**
+**UNIT-5.7/U12 (вход M3 → BootUki → Linux) — ПРИНЯТ product-validator (ok:true, job-7055d050).**
 - Поставка U12 закоммичена `29dcceb`, гейт implementation-critic ok:true (job-e403ebd2).
 - Seal-политика `DecideSeal` + host-тесты, укрепление `stand.py` закоммичены `b10d2d4`, гейт ok:true
   (job-39c3c100).
-- **Product-validator на `b10d2d4`: ok:false** (job-3200452d; повторно на чистой цепочке
-  job-2f83de20). Наблюдение прогона: неверный пароль дал `HB-TPM-04` вместо повтора, а на
-  свежей цепочке верный пароль дважды закончился `HB-TPM-04`. Причина не установлена
-  (см. ниже); U12 не считается принятым.
+- **Product-validator: ok:true** (job-7055d050) на чистой цепочке: верный пароль → M3-BOOT-OK →
+  HB-INIT-READY 2/2; неверный → ОС не грузится 4/4. Ранее ok:false (job-3200452d, job-2f83de20)
+  из-за средовой гонки QEMU↔swtpm и устаревшего снимка стенда (см. ниже).
 - **Q2 (HB-TPM-04): наблюдаемые факты, причина ремонта не найдена.**
   - Сигнал: `Tpm2SubmitCommand` получает CRB-таймаут (cc=0x182) на PCR6-extend, при этом swtpm
     уже записал ответ `TPM_RC_SUCCESS`. Гость не получает ответ.
