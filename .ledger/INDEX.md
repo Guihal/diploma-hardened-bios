@@ -55,6 +55,14 @@
   rev 9 ok:false → rev 10 ok:false → rev 11; бюджет plan-гейта исчерпан, остаток переносится в
   ремонт результата. HB-SB-01: owner-blocked остаток (--drop-pk делает varstore невалидным).
   Admin-fallback: host-only (живой путь блокирует Q2).
+  **b10d2d4** (seal-политика DecideSeal + host-тесты, укрепление stand.py): гейт
+  implementation-critic ok:true (job-39c3c100). **Опровержение:** product-validator на b10d2d4
+  (job-3200452d) дважды воспроизвёл неверный пароль → TcgDxeHashLogExtendEvent Device Error PCR=6
+  → HB-HALT 0x84 HB-TPM-04; на том же артефакте верный пароль проходит. Заявление коммита
+  «неверный пароль → M3-BOOT-RETRY без HB-TPM-04» (наблюдение критика) не воспроизводится:
+  свойство флаки до установления причины. Ремонт делегирован (job-d4952663): измерение события
+  входа активным банком TPM либо до успешного резервирования попытки не измерять; приёмка
+  MAIN ждёт ok:true.
 - **U12 (послеаутентификационный конвейер BDS) делегирован (21.12.2026):** job-b0f4397d
   (task, subq-savant, TASK-u5-8-u12-continuation.md). Цель: в PlatformBootManagerAfterConsole
   после M2 — вход M3 (один скрытый пароль), при успехе BootGuard->BootUki() (M5: UKI из ESP →
