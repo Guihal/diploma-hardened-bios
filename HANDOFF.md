@@ -40,7 +40,11 @@
      «неполный журнал измерений = останов») требует терминального отказа, бриф U12 п.3 ждёт retry;
    - T-SB-6: M11 halt 0x8C vs HB-NVR-04 от M2 при Phase Completed + SetupMode=1;
    - HB-SB-01: `--drop-pk` делает varstore невалидным (нужен VSS-корректный путь удаления PK).
-3. Остаток: живой admin-fallback после блокировки пользователя (host-only до решения по Q2).
+3. Depex M7 (gHbSecureStoreProtocolGuid): release с Depex проходит живьём, diag ломается
+   (self-test M10 закрывает хранилище) — выбрать (a) перенести Lock diag self-test после
+   зависимых модулей, (b) Depex только для release, (c) сознательный skip M7 в diag;
+   проверить живым прогоном release+diag.
+4. Остаток: живой admin-fallback после блокировки пользователя (host-only до решения по Q2).
 
 ## Ключевые факты (не повторять ошибки)
 
