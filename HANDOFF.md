@@ -61,5 +61,5 @@
 
 ## Репозиторий
 
-HEAD `b494f8d`; продукт на `b10d2d4`. Цепочка: `7b91b9c` M2 … `daa45c1` M11 … `29dcceb` U12 … `b10d2d4` seal/stand.
+Продукт на `b10d2d4` (актуальный HEAD — см. `git log`). Цепочка: `7b91b9c` M2 … `daa45c1` M11 … `29dcceb` U12 … `b10d2d4` seal/stand.
 BUILD_ROOT B=/home/penis/.pi-rust/native/tmp/hb-build; REL=$B/release; стенд $B/run/hardened; логи $B/logs.
