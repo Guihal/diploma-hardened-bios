@@ -132,6 +132,14 @@
   1 HB-TPM-04 из средовой гонки QEMU/swtpm, терминальное поведение). Остаток (не блокирующий):
   гонка TPM средовая и может задеть верный пароль; политика терминальности при ошибке TPM —
   решение владельца. Открыты также T-SB-6 и HB-SB-01.
+  **Depex M7 (job-73c70f1a): усиление невозможно без архитектурного решения.** Протокол
+  gHbSecureStoreProtocolGuid ставится M10 в обеих конфигурациях (M10SecureStoreDxe.cpp:84).
+  С Depex release проходит живьём (HB-E2E-OK, JOURNAL-OK state=Consistent, HB-HALT ×0,
+  двухпроходная сборка HB-PACK-OK/BUILD-OK). В diag Depex ломает M7: self-test M10 в конце
+  вызывает store.Lock() (M10SelfTest.cpp:96), и M7 стартует после закрытия хранилища →
+  HB-HALT 0x86 HB-TPM-01. Варианты требуют правки другого модуля (порядок diag-теста,
+  release-only Depex, сознательный skip M7 в diag) — решение владельца/архитектуры.
+  Правки не внесены, дерево чистое.
 - **U12 (послеаутентификационный конвейер BDS) делегирован (21.12.2026):** job-b0f4397d
   (task, subq-savant, TASK-u5-8-u12-continuation.md). Цель: в PlatformBootManagerAfterConsole
   после M2 — вход M3 (один скрытый пароль), при успехе BootGuard->BootUki() (M5: UKI из ESP →
