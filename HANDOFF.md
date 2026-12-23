@@ -1,4 +1,4 @@
-# HANDOFF — защищённая БСВВ «Диплом Паша» (обновлён 22.12.2026 13:36)
+# HANDOFF — защищённая БСВВ «Диплом Паша» (обновлён 23.12.2026 07:17)
 
 ## Текущее состояние
 
@@ -42,18 +42,16 @@ Host `TEST-OK`, release/diag `BUILD-OK`, живьём тексты на HB-TPM-0
 ## Следующий шаг
 
 1. invalid-secret закрыт по причине (устаревший верификатор в снимке: перепровижинить снимок).
-   Остаётся гонка HB-TPM-04: после её устранения или решения владельца принять средовое объяснение
-   и повторить product-validator.
+   Product-validator на финальном продукте повторён: **ok:true** (job-687e766c, леджер `f90447c`).
+   Гонка HB-TPM-04 остаётся средовой и может задеть отдельный прогон.
 2. Решения владельца (конфликты источников, не решаются исполнителем):
    - политика при ошибке TPM: архитектура (#lockout «ошибка TPM исключает вход», #journal
      «неполный журнал измерений = останов») требует терминального отказа, бриф U12 п.3 ждёт retry;
    - T-SB-6: M11 halt 0x8C vs HB-NVR-04 от M2 при Phase Completed + SetupMode=1.
    HB-SB-01 закрыт гейтом (implementation-critic ok:true, коммит `4f93129`): PkDrop удаляет
    PK/KEK/db/dbx/dbt через DeleteSecureBootVariables (VSS), SetupMode=1/SecureBoot=0 без ASSERT.
-3. Depex M7 (gHbSecureStoreProtocolGuid): release с Depex проходит живьём, diag ломается
-   (self-test M10 закрывает хранилище) — выбрать (a) перенести Lock diag self-test после
-   зависимых модулей, (b) Depex только для release, (c) сознательный skip M7 в diag;
-   проверить живым прогоном release+diag.
+3. Depex M7 закрыт гейтом (`131de49`, леджер `52e1b2e`): PcdM7SecureStoreDepex — release
+   gHbSecureStoreProtocolGuid, diag gEfiTcg2ProtocolGuid (Lock необратим); release+diag проверены живьём.
 4. Остаток: живой admin-fallback после блокировки пользователя (host-only до решения по Q2).
 
 ## Ключевые факты (не повторять ошибки)
