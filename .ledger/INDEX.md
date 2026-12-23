@@ -196,6 +196,10 @@
   Предыдущее изменение human-errors добавило text= и ломало точное сравнение сценария;
   сверка переведена на re.match без ослабления (код и роль обязательны, негативные пробы отклоняют
   чужой код/роль). Admin-fallback по блокировке подтверждён живьём.
+  **Автоматическое переключение на администратора подтверждено живьём (сценарий auth-admin-fallback,
+  гейт ok:true):** после блокировки пользователя приглашение M3 становится role=admin БЕЗ Tab,
+  пароль администратора принимается → M3-BOOT-OK role=admin → HB-INIT-READY →
+  AUTH-ADMIN-FALLBACK-OK role=admin init=ready; host TEST-OK.
 - **U12 (послеаутентификационный конвейер BDS) делегирован (21.12.2026):** job-b0f4397d
   (task, subq-savant, TASK-u5-8-u12-continuation.md). Цель: в PlatformBootManagerAfterConsole
   после M2 — вход M3 (один скрытый пароль), при успехе BootGuard->BootUki() (M5: UKI из ESP →
