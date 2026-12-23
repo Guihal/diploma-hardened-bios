@@ -700,6 +700,10 @@
   #
 !if $(HB_DIAG_BUILD) == TRUE
   gEfiMdeModulePkgTokenSpaceGuid.PcdAllowVariablePolicyEnforcementDisable|TRUE
+  # M7 Depex: в диагностике M10 self-test закрывает хранилище в своей точке
+  # входа, поэтому ждать gHbSecureStoreProtocolGuid нельзя. gEfiTcg2ProtocolGuid
+  # уже требуется самим M7, порядок от подмены не меняется.
+  gHbTokenSpaceGuid.PcdM7SecureStoreDepex|{ 0x6c, 0x76, 0x7f, 0x60, 0x55, 0x74, 0xbe, 0x42, 0x93, 0x0b, 0xe4, 0xd7, 0x6d, 0xb2, 0x72, 0x0f }
 !endif
 
 ################################################################################

@@ -18,6 +18,12 @@
 [PcdsFixedAtBuild]
   gHbTokenSpaceGuid.PcdHbSecFvOffset|0|UINT32|0x00000001
   gHbTokenSpaceGuid.PcdHbSecFvSize|0|UINT32|0x00000002
+  # GUID для [Depex] M7: в рабочем образе gHbSecureStoreProtocolGuid
+  # (0x3d9a7c14, 0x6b28, 0x4e50, { 0x9f, 0x81, 0xc2, 0xa4, 0xd7, 0xe6, 0x03, 0x5b }),
+  # в диагностической сборке gEfiTcg2ProtocolGuid (уже требуется M7), потому что
+  # M10 self-test закрывает хранилище в своей точке входа и Depex на него
+  # задержал бы старт M7 до закрытия. Значение задаётся в Platform DSC.
+  gHbTokenSpaceGuid.PcdM7SecureStoreDepex|{ 0x14, 0x7c, 0x9a, 0x3d, 0x28, 0x6b, 0x50, 0x4e, 0x9f, 0x81, 0xc2, 0xa4, 0xd7, 0xe6, 0x03, 0x5b }|VOID*|0x00000003
 
 [Protocols]
   # Протокол M10 SecureStore (HbSecureStore.hpp kSecureStoreProtocolGuid):

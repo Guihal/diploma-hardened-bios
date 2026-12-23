@@ -42,9 +42,14 @@
   gEfiTcg2ProtocolGuid             ## CONSUMES
   gEfiVariableArchProtocolGuid     ## CONSUMES
   gEfiVariableWriteArchProtocolGuid ## CONSUMES
+  gHbSecureStoreProtocolGuid      ## CONSUMES
 
 [Guids]
   gEfiEventReadyToBootGuid         ## CONSUMES
 
+[Pcd]
+  gHbTokenSpaceGuid.PcdM7SecureStoreDepex
+
 [Depex]
-  gEfiTcg2ProtocolGuid AND gEfiVariableArchProtocolGuid AND gEfiVariableWriteArchProtocolGuid
+  gEfiTcg2ProtocolGuid AND gEfiVariableArchProtocolGuid AND gEfiVariableWriteArchProtocolGuid AND
+  gHbTokenSpaceGuid.PcdM7SecureStoreDepex
