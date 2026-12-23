@@ -4,6 +4,12 @@
 
 **UNIT-5.1…5.6 закрыты гейтами** (M2 `7b91b9c`; M5/M6/M9 в `bf3e5d7`; M11 `daa45c1`).
 
+**Человекочитаемые коды ошибок — закрыто гейтом** (commit `c9232a0`, implementation-critic ok:true,
+job-b4ccc49e; леджер `d51182f`): единая таблица `HardenedBiosPkg/Library/HbManifestLib/HbErrors.cpp`
++ контракт `Include/HbErrorText.h` (`HbErrorTextByCode`, fallback для неизвестного кода);
+все точки останова печатают `HB-REASON code=… text=…` перед неизменным `HB-HALT`.
+Host `TEST-OK`, release/diag `BUILD-OK`, живьём тексты на HB-TPM-01/HB-HW-01/HB-SEC-02/HB-AUTH-02.
+
 **UNIT-5.7/U12 (вход M3 → BootUki → Linux) — ПРИНЯТ product-validator (ok:true, job-7055d050).**
 - Поставка U12 закоммичена `29dcceb`, гейт implementation-critic ok:true (job-e403ebd2).
 - Seal-политика `DecideSeal` + host-тесты, укрепление `stand.py` закоммичены `b10d2d4`, гейт ok:true
