@@ -68,7 +68,8 @@ def main(argv):
     parser.add_argument("--script", choices=("m10-selftest", "m10-lock-reboot", "journal-append",
                                              "auth-login", "auth-provision", "auth-reset",
                                              "auth-change", "auth-unlock", "auth-end-session",
-                                             "auth-lockout-reboot", "auth-keyboard", "auth-keyboard-reset"),
+                                             "auth-lockout-reboot", "auth-admin-fallback",
+                                             "auth-keyboard", "auth-keyboard-reset"),
                         help="сценарий стенда")
     parser.add_argument("--keys", help="пароль/секрет или несколько попыток через '|'")
     parser.add_argument("--release-secret", help="секрет выпуска, вводимый в прошивку")

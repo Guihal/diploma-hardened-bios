@@ -93,6 +93,8 @@ def run(args):
         return keyboard.run(*common, args.code, "reset" if args.script.endswith("-reset") else "user")
     if args.script == "auth-lockout-reboot":
         return auth.script_lockout_reboot(*common, args.code)
+    if args.script == "auth-admin-fallback":
+        return auth.script_admin_fallback(*common, args.code, args.disk, args.preserve)
     if args.script == "auth-login":
         return auth.script_auth_login(*common, args.keys, args.release_secret, args.user_password,
                                       args.admin_password, args.role, args.code)

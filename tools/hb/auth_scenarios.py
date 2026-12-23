@@ -103,6 +103,96 @@ def script_auth_end_session(profile, pcr_banks, timeout, keys=None, code=None):
                         r"AUTH-(?:SESSION-ENDED|END-FAIL.*)", keys=keys, code=code)
 
 
+def script_admin_fallback(profile, pcr_banks, timeout, code, disk=None, preserve=False):
+    """После блокировки пользователя администратор входит без Tab.
+
+    Первая загрузка доводит счётчик пользователя до блокировки. Вторая
+    сохраняет TPM/VARS и вводит пароль администратора в штатное приглашение M3:
+    роль обязана переключиться сама. При HB-TPM-04 (средовая гонка стенда)
+    попытка повторяется, каждый исход печатается; отказ продукта не маскируется.
+    """
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    import re
+    import shutil
+    import time
+
+    import config
+    import keyboard
+
+    wrong = "|".join(["wrong-password-123456"] * 12)
+    initial = _auth_config("login", keys=wrong, user_password=DIAG_USER_PASSWORD,
+                           admin_password=DIAG_ADMIN_PASSWORD)
+    fallback = _auth_config("login", keys=DIAG_ADMIN_PASSWORD)
+    locked = r"AUTH-LOCKOUT code=HB-AUTH-04\b.*\brole=user\b"
+    terminal = r"^AUTH-(?:OK role=|LOCKOUT|FAIL|PROVISION-FAIL|UNLOCK-|SCRIPT-UNKNOWN).*"
+    boot_terminal = r"^(?:M3-BOOT-OK role=\w+|M3-BOOT-REFUSED.*|M3-BOOT-RETRY.*|HB-HALT.*)"
+
+    def wait_serial(stand, pattern, limit, start):
+        regex = re.compile(pattern)
+        deadline = time.monotonic() + limit
+        while time.monotonic() < deadline:
+            if stand.serial_log.exists():
+                lines = stand.serial_log.read_text(encoding="utf8", errors="replace").splitlines()
+                for line in lines[start:]:
+                    if regex.search(line):
+                        return line
+            if stand.qemu.poll() is not None:
+                return None
+            time.sleep(0.2)
+        return None
+
+    # Блокировку ставит диагностическая сборка (AuthConsole). Сам boot-вход
+    # есть только в выпускной сборке: в HB_DIAG_BUILD маршрут M3 не компилируется.
+    # Поэтому сохранённый стенд перезапускается выпускным кодом.
+    with TemporaryDirectory() as tmp:
+        snapshot = shutil.copyfile(code, Path(tmp) / "code.fd")
+        with Stand(profile, preserve=preserve, pcr_banks=pcr_banks,
+                   fw_cfg=initial, code=snapshot) as stand:
+            line, _ = wait_marker(stand, terminal, timeout)
+            print("lock", line, flush=True)
+            if not re.match(locked, line):
+                raise RuntimeError(f"lock: ожидалось {locked}, получено {line}")
+            attempts = [item for item in stand.debugcon_text().splitlines()
+                        if item.startswith("AUTH-ATTEMPT ")]
+            if len(attempts) != 12 or not attempts[-1].startswith("AUTH-ATTEMPT index=11 "):
+                raise RuntimeError(f"неверный порог блокировки: {len(attempts)}")
+
+        outcomes = []
+        for attempt in range(1, 4):
+            try:
+                with Stand(profile, preserve=True, pcr_banks=pcr_banks,
+                           fw_cfg=fallback, code=config.firmware_code(profile), disk=disk) as stand:
+                    prompt, _ = wait_marker(
+                        stand, r"^(?:M3-BOOT-INPUT|AUTH-INPUT)(?: role=\w+)?", timeout)
+                    print(f"fallback-attempt {attempt} prompt {prompt}", flush=True)
+                    if "role=admin" not in prompt:
+                        raise RuntimeError(
+                            f"fallback: роль не переключилась автоматически, получено {prompt}")
+                    keyboard.submit(stand, DIAG_ADMIN_PASSWORD)
+                    line, _ = wait_marker(stand, boot_terminal, timeout)
+                    print(f"fallback-attempt {attempt} result {line}", flush=True)
+                    if not line.startswith("M3-BOOT-OK role=admin"):
+                        raise RuntimeError(f"fallback: ожидался M3-BOOT-OK role=admin, получено {line}")
+                    if disk is None:
+                        print("AUTH-ADMIN-FALLBACK-PARTIAL role=admin init=not-checked(no-disk)", flush=True)
+                        return 1
+                    serial_start = 0
+                    init = wait_serial(stand, r"^HB-INIT-READY\b", min(timeout, 180), serial_start)
+                    if init is None:
+                        raise RuntimeError("fallback: M3-BOOT-OK role=admin, но HB-INIT-READY не появился")
+                    print(f"fallback init {init}", flush=True)
+                    print("AUTH-ADMIN-FALLBACK-OK role=admin init=ready", flush=True)
+                    return 0
+            except RuntimeError as error:
+                text = str(error)
+                outcomes.append(text)
+                print(f"fallback-attempt {attempt} failed: {text}", flush=True)
+                if "HB-TPM-04" not in text:
+                    raise
+        raise RuntimeError("fallback: HB-TPM-04 во всех попытках: " + " | ".join(outcomes))
+
+
 def script_lockout_reboot(profile, pcr_banks, timeout, code):
     """Блокировка на 12-й ошибке, повторный вход, разблокировка и вход после рестарта."""
     from pathlib import Path
