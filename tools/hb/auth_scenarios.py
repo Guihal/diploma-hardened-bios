@@ -107,6 +107,7 @@ def script_lockout_reboot(profile, pcr_banks, timeout, code):
     """Блокировка на 12-й ошибке, повторный вход, разблокировка и вход после рестарта."""
     from pathlib import Path
     from tempfile import TemporaryDirectory
+    import re
     import shutil
 
     wrong = "|".join(["wrong-password-123456"] * 12)
@@ -114,9 +115,12 @@ def script_lockout_reboot(profile, pcr_banks, timeout, code):
                            admin_password=DIAG_ADMIN_PASSWORD)
     login = _auth_config("login", keys=DIAG_USER_PASSWORD)
     unlock = _auth_config("unlock", keys=DIAG_ADMIN_PASSWORD)
-    locked = "AUTH-LOCKOUT code=HB-AUTH-04 role=user"
+    # Вывод кода может нести человекочитаемый text=… между полями, поэтому
+    # сверяем по шаблону, но код и роль остаются обязательными.
+    locked = r"AUTH-LOCKOUT code=HB-AUTH-04\b.*\brole=user\b"
     steps = (("lock", initial, locked), ("blocked", login, locked),
-             ("unlock", unlock, "AUTH-UNLOCK-OK"), ("restored", login, "AUTH-OK role=user"))
+             ("unlock", unlock, r"AUTH-UNLOCK-OK\b"),
+             ("restored", login, r"AUTH-OK role=user\b"))
     terminal = r"^AUTH-(?:OK role=|LOCKOUT|FAIL|PROVISION-FAIL|UNLOCK-|SCRIPT-UNKNOWN).*"
     # На каждом старте используем один снимок кода, даже при параллельной пересборке.
     with TemporaryDirectory() as tmp:
@@ -126,7 +130,7 @@ def script_lockout_reboot(profile, pcr_banks, timeout, code):
                        fw_cfg=settings, code=snapshot) as stand:
                 line, _ = wait_marker(stand, terminal, timeout)
                 print(stage, line, flush=True)
-                if line != expected:
+                if not re.match(expected, line):
                     raise RuntimeError(f"{stage}: ожидалось {expected}, получено {line}")
                 if stage == "lock":
                     attempts = [item for item in stand.debugcon_text().splitlines()
