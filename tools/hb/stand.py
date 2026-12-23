@@ -1,20 +1,20 @@
 """Жизненный цикл изолированной пары QEMU и swtpm."""
 import fcntl
 import os
+import re
 import shutil
 import signal
 import struct
 import subprocess
 import sys
 import time
-import uuid
 import zlib
 from pathlib import Path
 
 import config
 import diagnostic
 from qmp import VGA_ARGS, check_romfiles, qmp_connect, qmp_command
-from observations import SECTION_FAULTS, wait_phase
+from observations import SECTION_FAULTS, wait_marker, wait_phase
 
 
 def _wait_socket(path, timeout):
@@ -170,43 +170,33 @@ def disk_with_changed_disk_guid(source):
     return target
 
 
-# gEfiAuthenticatedVariableGuid (MdeModulePkg.dec) и gEfiGlobalVariableGuid.
-_AUTH_VARIABLE_STORE = uuid.UUID("aaf32c78-947b-439a-a180-2e144ec37792").bytes_le
-_GLOBAL_VARIABLE = uuid.UUID("8be4df61-93ca-11d2-aa0d-00e098032b8c").bytes_le
-_VARIABLE_DATA = 0x55AA
-_VARIABLE_DELETED = 0xFD
-_AUTH_VARIABLE_HEADER = 60  # AUTHENTICATED_VARIABLE_HEADER без имени
+def drop_secure_boot_keys(profile, timeout, disk=None):
+    """Удалить ключи Secure Boot штатным путём через переменные сервисы.
 
+    Отрицательная проверка M11 (HB-SB-01): TPM хранит фазу «завершено», а NVRAM
+    возвращается к образу первого включения. Удаление выполняет диагностический
+    драйвер PkDropDxe: Custom Mode + DeleteSecureBootVariables() (time-based
+    auth-оболочка и SetVariable), затем Custom Mode выключается. Байты Variable
+    Store не правятся, поэтому хранилище остаётся VSS-валидным.
 
-def variables_without_pk(path):
-    """Пометить PK удалённым в образе переменных (откат NVRAM к первому включению).
-
-    Отрицательная проверка M11 (T-SB-6): TPM хранит фазу «завершено», а NVRAM
-    снова в SetupMode (PK нет) → M11 обязан остановиться с HB-SB-01. Записи
-    журнала и остальные переменные не меняются, поэтому M7 сверяется штатно.
-    Формат — EDK2 authenticated variable store (MdeModulePkg/Include/Guid/
-    VariableFormat.h), заголовок каждой записи AUTHENTICATED_VARIABLE_HEADER.
+    Запуск идёт на сохранённых TPM и образе переменных прошлого прогона
+    (--preserve); после кадра HB-PKDROP-DONE стенд останавливается, обновлённый
+    образ переменных остаётся для основного прогона.
     """
-    data = bytearray(Path(path).read_bytes())
-    base = data.find(_AUTH_VARIABLE_STORE)
-    if base < 0:
-        raise RuntimeError(f"в {path} нет хранилища аутентифицированных переменных")
-    size, = struct.unpack_from("<I", data, base + 16)
-    offset = base + 28  # VARIABLE_STORE_HEADER
-    end = base + size
-    while offset + _AUTH_VARIABLE_HEADER <= end:
-        start_id, = struct.unpack_from("<H", data, offset)
-        if start_id != _VARIABLE_DATA:
-            break
-        name_size, data_size = struct.unpack_from("<II", data, offset + 36)
-        vendor = bytes(data[offset + 44:offset + 60])
-        name = bytes(data[offset + _AUTH_VARIABLE_HEADER:offset + _AUTH_VARIABLE_HEADER + name_size])
-        if name == "PK".encode("utf-16-le") + b"\0\0" and vendor == _GLOBAL_VARIABLE:
-            data[offset + 2] = _VARIABLE_DELETED
-            Path(path).write_bytes(data)
-            return
-        offset = (offset + _AUTH_VARIABLE_HEADER + name_size + data_size + 3) & ~3
-    raise RuntimeError(f"в {path} не найдена переменная PK")
+    work = config.run_dir(profile)
+    if not (work / "HB_VARS.fd").is_file() or not (work / "tpm").is_dir():
+        raise RuntimeError("--drop-pk требует сохранённых VARS и TPM прошлого прогона (--preserve)")
+    code = config.diagnostic_code(profile)
+    if not code.exists():
+        raise RuntimeError(f"нет диагностической сборки: {code} (сначала tools/hb/build.py --diag)")
+    with Stand(profile, preserve=True, code=code, disk=disk,
+               fw_cfg={"opt/hb/pk-drop": "1"}) as stand:
+        line, _ = wait_marker(stand, r"^HB-PKDROP-DONE ", timeout)
+    fields = dict(re.findall(r"(ok|setup|secure|custom)=(\d+)", line))
+    if fields.get("ok") != "1" or fields.get("setup") != "1" or fields.get("secure") != "0":
+        raise RuntimeError(f"удаление ключей Secure Boot не удалось: {line}")
+    return line
+
 
 
 class Stand:

@@ -25,7 +25,7 @@ import scenarios
 from observations import FAULT_HALTS, check_pcr, pcr_frames, wait_marker
 from qmp import screendump, send_keys
 from stand import (Stand, disk_with_changed_disk_guid, disk_with_extra_esp_file, disk_without_uki,
-                   disk_with_tampered_uki, variables_without_pk)
+                   disk_with_tampered_uki, drop_secure_boot_keys)
 
 SCREEN_TIMEOUT = 90.0
 
@@ -110,8 +110,9 @@ def main(argv):
     parser.add_argument("--preserve", action="store_true",
                         help="повторный старт на сохранённых TPM и образе переменных прошлого прогона")
     parser.add_argument("--drop-pk", action="store_true",
-                        help="перед повторным стартом пометить PK удалённым в образе переменных "
-                             "(требует --preserve и --expect halt; ожидается HB-SB-01)")
+                        help="перед повторным стартом удалить ключи Secure Boot через переменные "
+                             "сервисы диагностической сборки (требует --preserve, --expect halt "
+                             "и собранный --diag; ожидается HB-SB-01)")
     args = parser.parse_args(argv)
 
     disk_variants = [name for name, used in (("--esp-extra", args.esp_extra),
@@ -145,7 +146,11 @@ def main(argv):
     if args.drop_pk:
         if not args.preserve or args.expect != "halt":
             parser.error("--drop-pk требует --preserve и --expect halt")
-        variables_without_pk(config.run_dir(args.profile) / "HB_VARS.fd")
+        try:
+            drop_secure_boot_keys(args.profile, args.timeout, args.disk)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+            print(f"HB-SCRIPT-FAIL drop-pk {error}")
+            return 1
 
     if args.code is None and (args.diag or args.script or args.crash_during_write):
         args.code = config.diagnostic_code(args.profile)

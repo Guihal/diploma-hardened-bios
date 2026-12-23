@@ -1,0 +1,53 @@
+## @file
+#  PkDrop: удаление ключей Secure Boot через переменные сервисы (U7, только
+#  диагностическая сборка стенда).
+#
+#  Стенд передаёт fw_cfg-переменную opt/hb/pk-drop=1; без неё драйвер ничего не
+#  делает. В DXE до EndOfDxe (политика переменных ещё не заблокирована) драйвер
+#  переводит Secure Boot в Custom Mode, вызывает штатный
+#  DeleteSecureBootVariables() (SecureBootVariableLib: time-based auth-оболочка
+#  и SetVariable), возвращает Custom Mode в Standard и останавливается. Так
+#  NVRAM приходит к состоянию первого включения (PK/KEK/db/dbx/dbt удалены,
+#  SetupMode=1, SecureBoot=0) без правки байтов Variable Store.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = PkDropDxe
+  FILE_GUID      = 5f3c2a1e-9b47-4d8e-8a61-3e0d7c5b2f94
+  MODULE_TYPE    = DXE_DRIVER
+  VERSION_STRING = 1.0
+  ENTRY_POINT    = PkDropEntry
+
+[Sources]
+  PkDropDxe.cpp
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  SecurityPkg/SecurityPkg.dec
+  OvmfPkg/OvmfPkg.dec
+  HardenedBiosPkg/HardenedBiosPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  QemuFwCfgLib
+  SecureBootVariableLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiRuntimeServicesTableLib
+
+[Guids]
+  gEfiGlobalVariableGuid      ## CONSUMES  ## Variable:L"PK", L"KEK", L"db", L"dbt", L"dbx", L"SetupMode", L"SecureBoot"
+  gEfiCustomModeEnableGuid    ## CONSUMES  ## Variable:L"CustomMode"
+
+[Protocols]
+  gEfiVariableArchProtocolGuid       ## CONSUMES
+  gEfiVariableWriteArchProtocolGuid  ## CONSUMES
+  gEdkiiVariablePolicyProtocolGuid  ## CONSUMES
+
+[Depex]
+  gEfiVariableArchProtocolGuid AND gEfiVariableWriteArchProtocolGuid AND gEdkiiVariablePolicyProtocolGuid

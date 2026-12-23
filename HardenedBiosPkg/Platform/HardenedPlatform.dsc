@@ -693,6 +693,15 @@
 
   gEfiMdePkgTokenSpaceGuid.PcdFSBClock|1000000000
 
+  #
+  # Диагностическая сборка: PkDrop удаляет ключи Secure Boot через переменные
+  # сервисы. VariablePolicy разрешает отключение защиты только при этом PCD;
+  # в рабочем образе остаётся значение по умолчанию FALSE (защита всегда включена).
+  #
+!if $(HB_DIAG_BUILD) == TRUE
+  gEfiMdeModulePkgTokenSpaceGuid.PcdAllowVariablePolicyEnforcementDisable|TRUE
+!endif
+
 ################################################################################
 #
 # Pcd Dynamic Section - list of all EDK II PCD Entries defined by this Platform
