@@ -159,6 +159,13 @@
   остановов печатают HB-REASON code=… text=… перед неизменным HB-HALT; дубли switch удалены,
   мёртвый JournalBoot.hpp удалён. Host TEST-OK (новый тест lookup), release/diag BUILD-OK,
   live: тексты на HB-TPM-01/HB-HW-01/HB-SEC-02/HB-AUTH-02, штатная загрузка HB-E2E-OK phase=bds.
+  **T-SB-6 трассирован (scout job-3ffbd065): конфликт ВНУТРИ docs/architecture.md**, диплом и
+  requirements.md модуль отказа не предписывают (только общие свойства PK/SetupMode/NVRAM).
+  M11-раздел (104/147/295) требует останов при Completed+SetupMode=1; M2-раздел (149) и T-SB-6 (340)
+  требуют HB-NVR-04 (POST 0x85) от M2 и событие в журнале/PCR6/Event Log. M11 halt 0x8C делает
+  HB-NVR-04 недостижимым и T-SB-6 невыполнимым. Владелец NVRAM-политики по архитектуре — M2.
+  Предложение: M11 при Completed+SetupMode=1 передаёт решение M2 (EnrollPlan{}), обновить host-тест
+  CompletedWithSetupModeHalts и M11-абзац архитектуры. Требует решения владельца (конфликт источников).
 - **U12 (послеаутентификационный конвейер BDS) делегирован (21.12.2026):** job-b0f4397d
   (task, subq-savant, TASK-u5-8-u12-continuation.md). Цель: в PlatformBootManagerAfterConsole
   после M2 — вход M3 (один скрытый пароль), при успехе BootGuard->BootUki() (M5: UKI из ESP →
