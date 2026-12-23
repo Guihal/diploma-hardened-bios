@@ -171,6 +171,12 @@
   (HB_DIAG_BUILD) = gEfiTcg2ProtocolGuid. Вариант (a) невозможен (Lock необратим), (a') менял смысл
   m10-lock-reboot. Проверено: host TEST-OK; release BUILD-OK + live BDS/JOURNAL-OK/HB-HALT 0
   (M7 после M10); diag BUILD-OK + live M10-SELFTEST/LOCK OK/HB-HALT 0; m10-lock-reboot M10-REBOOT-OK.
+  **Повторная приёмка финального продукта (job-687e766c): product-validator ok:true, class:none**
+  после PkDrop/human-errors/Depex: верный пароль → M3-BOOT-OK role=user → HB-INIT-READY →
+  HB-BOOT-OBSERVED boot; неверный → ОС не грузится (одна попытка попала в средовую гонку TPM-04,
+  терминальный отказ по архитектуре, не доказанный дефект); без ролей → HB-AUTH-02 halt 0x8D;
+  host TEST-OK, release+diag BUILD-OK. Остаток не блокирующий: надёжность при гонке TPM и
+  политика терминальности — владельцу.
 - **U12 (послеаутентификационный конвейер BDS) делегирован (21.12.2026):** job-b0f4397d
   (task, subq-savant, TASK-u5-8-u12-continuation.md). Цель: в PlatformBootManagerAfterConsole
   после M2 — вход M3 (один скрытый пароль), при успехе BootGuard->BootUki() (M5: UKI из ESP →

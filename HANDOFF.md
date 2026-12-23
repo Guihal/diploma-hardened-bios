@@ -17,6 +17,9 @@ Host `TEST-OK`, release/diag `BUILD-OK`, живьём тексты на HB-TPM-0
 - **Product-validator: ok:true** (job-7055d050) на чистой цепочке: верный пароль → M3-BOOT-OK →
   HB-INIT-READY 2/2; неверный → ОС не грузится 4/4. Ранее ok:false (job-3200452d, job-2f83de20)
   из-за средовой гонки QEMU↔swtpm и устаревшего снимка стенда (см. ниже).
+- **Повторная приёмка финального продукта: product-validator ok:true (job-687e766c)** после
+  PkDrop/human-errors/Depex: верный пароль → M3-BOOT-OK → HB-INIT-READY → ядро стартовало;
+  неверный → ОС не грузится; без ролей → HB-AUTH-02 halt 0x8D; host TEST-OK, release+diag BUILD-OK.
 - **Q2 (HB-TPM-04): наблюдаемые факты, причина ремонта не найдена.**
   - Сигнал: `Tpm2SubmitCommand` получает CRB-таймаут (cc=0x182) на PCR6-extend, при этом swtpm
     уже записал ответ `TPM_RC_SUCCESS`. Гость не получает ответ.
