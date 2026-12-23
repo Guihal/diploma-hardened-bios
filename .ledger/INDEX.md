@@ -145,6 +145,14 @@
   $B/tmp/pkdrop-wip (tracked.patch, pkdrop-untracked.tgz), дерево возвращено к гейтнутому HEAD.
   Подход сменён на суженный: отдельно «применить WIP, проверить, собрать, host», затем отдельный
   короткий live-прогон сценария.
+  **HB-SB-01 закрыт гейтом (job-e4c4cd54, implementation-critic ok:true, class:none), коммит 4f93129.**
+  PkDrop удаляет PK/KEK/db/dbx/dbt через DeleteSecureBootVariables (VSS, time-based auth),
+  `HB-PKDROP-DONE ok=1 setup=1 secure=0 custom=0`, ASSERT Platform.c(995) отсутствует, VSS
+  валиден (основной прогон штатно распарсил хранилище), повторное зачисление работает,
+  PcdAllowVariablePolicyEnforcementDisable только в diag, host TEST-OK.
+  **Остаток T-SB-6:** после удаления PK при фазе «завершено» M11 останавливает HB-SB-01 раньше,
+  чем M2 вернул бы HB-NVR-04; docs/architecture.md ожидает HB-NVR-04, раздел M11 — останов
+  HB-SB-01. Конфликт первоисточников — решение архитектуры/владельца.
 - **U12 (послеаутентификационный конвейер BDS) делегирован (21.12.2026):** job-b0f4397d
   (task, subq-savant, TASK-u5-8-u12-continuation.md). Цель: в PlatformBootManagerAfterConsole
   после M2 — вход M3 (один скрытый пароль), при успехе BootGuard->BootUki() (M5: UKI из ESP →
