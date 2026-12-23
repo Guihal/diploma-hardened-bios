@@ -1,4 +1,4 @@
-# HANDOFF — защищённая БСВВ «Диплом Паша» (обновлён 22.12.2026 12:27)
+# HANDOFF — защищённая БСВВ «Диплом Паша» (обновлён 22.12.2026 13:36)
 
 ## Текущее состояние
 
@@ -38,8 +38,9 @@
 2. Решения владельца (конфликты источников, не решаются исполнителем):
    - политика при ошибке TPM: архитектура (#lockout «ошибка TPM исключает вход», #journal
      «неполный журнал измерений = останов») требует терминального отказа, бриф U12 п.3 ждёт retry;
-   - T-SB-6: M11 halt 0x8C vs HB-NVR-04 от M2 при Phase Completed + SetupMode=1;
-   - HB-SB-01: `--drop-pk` делает varstore невалидным (нужен VSS-корректный путь удаления PK).
+   - T-SB-6: M11 halt 0x8C vs HB-NVR-04 от M2 при Phase Completed + SetupMode=1.
+   HB-SB-01 закрыт гейтом (implementation-critic ok:true, коммит `4f93129`): PkDrop удаляет
+   PK/KEK/db/dbx/dbt через DeleteSecureBootVariables (VSS), SetupMode=1/SecureBoot=0 без ASSERT.
 3. Depex M7 (gHbSecureStoreProtocolGuid): release с Depex проходит живьём, diag ломается
    (self-test M10 закрывает хранилище) — выбрать (a) перенести Lock diag self-test после
    зависимых модулей, (b) Depex только для release, (c) сознательный skip M7 в diag;
