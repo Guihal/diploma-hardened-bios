@@ -166,6 +166,11 @@
   HB-NVR-04 недостижимым и T-SB-6 невыполнимым. Владелец NVRAM-политики по архитектуре — M2.
   Предложение: M11 при Completed+SetupMode=1 передаёт решение M2 (EnrollPlan{}), обновить host-тест
   CompletedWithSetupModeHalts и M11-абзац архитектуры. Требует решения владельца (конфликт источников).
+  **Depex M7 решён гейтом (job-48014e2f, ok:true), коммит после 8337436:** PcdM7SecureStoreDepex
+  (FixedAtBuild VOID*, 16 байт) в [Depex]; release = gHbSecureStoreProtocolGuid, diag
+  (HB_DIAG_BUILD) = gEfiTcg2ProtocolGuid. Вариант (a) невозможен (Lock необратим), (a') менял смысл
+  m10-lock-reboot. Проверено: host TEST-OK; release BUILD-OK + live BDS/JOURNAL-OK/HB-HALT 0
+  (M7 после M10); diag BUILD-OK + live M10-SELFTEST/LOCK OK/HB-HALT 0; m10-lock-reboot M10-REBOOT-OK.
 - **U12 (послеаутентификационный конвейер BDS) делегирован (21.12.2026):** job-b0f4397d
   (task, subq-savant, TASK-u5-8-u12-continuation.md). Цель: в PlatformBootManagerAfterConsole
   после M2 — вход M3 (один скрытый пароль), при успехе BootGuard->BootUki() (M5: UKI из ESP →
