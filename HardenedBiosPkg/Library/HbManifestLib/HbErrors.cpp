@@ -5,6 +5,7 @@
 **/
 
 #include "HbErrors.hpp"
+#include "HbErrorText.h"
 
 namespace hb {
 namespace {
@@ -77,6 +78,22 @@ constexpr ErrorRecord kErrors[] = {
 
 constexpr std::size_t kErrorCount = sizeof(kErrors) / sizeof(kErrors[0]);
 
+bool SameText(const char* left, const char* right)
+{
+  while ((*left != '\0') && (*left == *right)) {
+    ++left;
+    ++right;
+  }
+  return *left == *right;
+}
+
+//
+// Буфер текста для неизвестного кода. Прошивка останавливается до вывода,
+// поэтому повторный вход сюда невозможен; буфер нужен лишь чтобы вернуть
+// нейтральную строку вместе с исходным кодом без динамической памяти.
+//
+char gUnknownText[128];
+
 } // namespace
 
 const char* HbErrorCode(HbError error)
@@ -106,3 +123,27 @@ bool IsProductError(HbError error)
 }
 
 } // namespace hb
+
+extern "C" const char *HbErrorTextByCode(const char *code)
+{
+  if (code != nullptr) {
+    for (const hb::ErrorRecord& record : hb::kErrors) {
+      if (hb::SameText(record.code, code)) {
+        return record.text;
+      }
+    }
+  }
+
+  const char* prefix = "Неизвестный код отказа: ";
+  std::size_t out = 0;
+  while ((*prefix != '\0') && (out + 1 < sizeof(hb::gUnknownText))) {
+    hb::gUnknownText[out++] = *prefix++;
+  }
+  if (code != nullptr) {
+    while ((*code != '\0') && (out + 1 < sizeof(hb::gUnknownText))) {
+      hb::gUnknownText[out++] = *code++;
+    }
+  }
+  hb::gUnknownText[out] = '\0';
+  return hb::gUnknownText;
+}

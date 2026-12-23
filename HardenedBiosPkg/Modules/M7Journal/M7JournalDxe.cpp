@@ -92,14 +92,7 @@ JournalTime ReadRtcTime()
 
 void HaltJournal(HbError error)
 {
-  const char* code = "HB-JRN-01";
-  switch (error) {
-    case HbError::TpmAnchorMismatch: code = "HB-TPM-02"; break;
-    case HbError::TpmUnavailable: code = "HB-TPM-01"; break;
-    case HbError::TpmEventLogIncomplete: code = "HB-TPM-04"; break;
-    case HbError::JournalCorrupt:
-    default: code = "HB-JRN-01"; break;
-  }
+  const char* code = HbErrorCode(error);
   const std::uint8_t post = error == HbError::TpmEventLogIncomplete ? HB_POST_TPM_EVENTLOG : 0x86;
   HbTcgHalt(post, code, "journal");
   CpuDeadLoop();

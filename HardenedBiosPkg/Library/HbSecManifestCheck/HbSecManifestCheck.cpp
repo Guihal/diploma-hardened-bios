@@ -21,6 +21,7 @@ extern "C" {
 }
 
 #include <HbSec.hpp>
+#include <HbErrorText.h>
 
 #include "HbSecCheckCore.hpp"
 
@@ -94,6 +95,7 @@ HbSecHalt (
     default:
       break;
   }
+  DEBUG ((DEBUG_ERROR, "HB-REASON code=%a text=%a\n", Code, HbErrorTextByCode (Code)));
   DEBUG ((DEBUG_ERROR, "HB-HALT post=0x%02x code=%a reason=%a\n", PostCode, Code, Reason));
 
   CpuDeadLoop ();

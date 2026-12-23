@@ -18,6 +18,7 @@ extern "C" {
 #include <cstring>
 
 #include <HbErrors.hpp>
+#include <HbErrorText.h>
 #include <HbEventCatalog.hpp>
 #include <HbManifest.hpp>
 #include <HbResult.hpp>
@@ -518,6 +519,34 @@ ErrorTableIsComplete(
 STATIC
 UNIT_TEST_STATUS
 EFIAPI
+ErrorTextLookupByCode(
+  IN UNIT_TEST_CONTEXT Context
+  )
+{
+  const auto last = static_cast<std::uint16_t>(HbError::InvalidArgument);
+  for (std::uint16_t value = 0; value <= last; ++value) {
+    const HbError error = static_cast<HbError>(value);
+    const char* code = HbErrorCode(error);
+    const char* text = HbErrorText(error);
+    // Каждый известный код находит ровно свой текст из единой таблицы.
+    UT_ASSERT_TRUE(HbErrorTextByCode(code) != nullptr);
+    UT_ASSERT_TRUE(std::strcmp(HbErrorTextByCode(code), text) == 0);
+    UT_ASSERT_TRUE(HbErrorTextByCode(code)[0] != '\0');
+  }
+
+  // Неизвестный код не маскируется под известный: нейтральный текст с кодом.
+  const char* unknown = HbErrorTextByCode("HB-NO-SUCH-CODE");
+  UT_ASSERT_TRUE(unknown != nullptr);
+  UT_ASSERT_TRUE(unknown[0] != '\0');
+  UT_ASSERT_TRUE(std::strstr(unknown, "HB-NO-SUCH-CODE") != nullptr);
+  UT_ASSERT_TRUE(std::strcmp(unknown, HbErrorText(HbError::None)) != 0);
+  UT_ASSERT_TRUE(HbErrorTextByCode(nullptr) != nullptr);
+  return UNIT_TEST_PASSED;
+}
+
+STATIC
+UNIT_TEST_STATUS
+EFIAPI
 ResultCarriesValueOrError(
   IN UNIT_TEST_CONTEXT Context
   )
@@ -594,6 +623,7 @@ UefiTestMain(
   AddTestCase(Catalogs, "event catalog is consistent", "Events", EventCatalogIsConsistent, NULL, NULL, NULL);
   AddTestCase(Catalogs, "event lookup known and unknown", "Lookup", EventLookupKnownAndUnknown, NULL, NULL, NULL);
   AddTestCase(Catalogs, "error table is complete", "Errors", ErrorTableIsComplete, NULL, NULL, NULL);
+  AddTestCase(Catalogs, "error text lookup by code", "ErrorText", ErrorTextLookupByCode, NULL, NULL, NULL);
   AddTestCase(Catalogs, "result carries value or error", "Result", ResultCarriesValueOrError, NULL, NULL, NULL);
 
   Status = RunAllTestSuites(Framework);

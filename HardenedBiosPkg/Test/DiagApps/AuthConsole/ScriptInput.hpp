@@ -65,7 +65,7 @@ void ReportStatus(const char* prefix, AuthStatus status)
 {
   const char* code = AuthStatusCode(status);
   if (code != nullptr) {
-    DEBUG((DEBUG_INFO, "%a code=%a\n", prefix, code));
+    DEBUG((DEBUG_INFO, "%a code=%a text=%a\n", prefix, code, HbErrorTextByCode(code)));
   } else {
     DEBUG((DEBUG_INFO, "%a status=%a\n", prefix, AuthStatusName(status)));
   }

@@ -31,6 +31,8 @@ extern "C" {
 #include <cstddef>
 #include <cstdint>
 
+#include <HbErrorText.h>
+
 #include "ScriptInput.hpp"
 #include "ScriptLogin.hpp"
 #include "ScriptAdmin.hpp"

@@ -15,6 +15,7 @@
 #include <Library/IoLib.h>
 
 #include <HbTcg.hpp>
+#include <HbErrorText.h>
 
 #ifdef HB_DIAG_BUILD
 #include <Library/QemuFwCfgLib.h>
@@ -35,6 +36,11 @@ HbTcgHalt (
   // Повторное расширение PCR после этой точки запрещено.
   //
   IoWrite8 (0x80, PostCode);
+  //
+  // Человеческий текст отдельной строкой перед маркером останова: грамматика
+  // HB-HALT (post, code, reason) остаётся неизменной для существующих разборщиков.
+  //
+  DEBUG ((DEBUG_ERROR, "HB-REASON code=%a text=%a\n", Code, HbErrorTextByCode (Code)));
   DEBUG ((DEBUG_ERROR, "HB-HALT post=0x%02x code=%a reason=%a\n", PostCode, Code, Reason));
   CpuDeadLoop ();
 }

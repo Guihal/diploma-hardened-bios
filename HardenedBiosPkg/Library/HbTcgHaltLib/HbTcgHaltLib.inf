@@ -23,5 +23,6 @@
 [LibraryClasses]
   BaseLib
   DebugLib
+  HbManifestLib
   IoLib
   QemuFwCfgLib

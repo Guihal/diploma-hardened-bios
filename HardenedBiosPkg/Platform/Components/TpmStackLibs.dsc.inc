@@ -13,8 +13,10 @@
   Tpm2HelpLib|SecurityPkg/Library/Tpm2HelpLib/Tpm2HelpLib.inf
   #
   # U6: единая точка останова TCG2-измерений (Tcg2Pei/Tcg2Dxe).
+  # HbTcgHaltLib печатает человеческий текст причины из единой таблицы кодов.
   #
   HbTcgHaltLib|HardenedBiosPkg/Library/HbTcgHaltLib/HbTcgHaltLib.inf
+  HbManifestLib|HardenedBiosPkg/Library/HbManifestLib/HbManifestLib.inf
 !if $(TPM2_ENABLE) == TRUE
 !if $(TPM1_ENABLE) == TRUE
   Tpm12CommandLib|SecurityPkg/Library/Tpm12CommandLib/Tpm12CommandLib.inf

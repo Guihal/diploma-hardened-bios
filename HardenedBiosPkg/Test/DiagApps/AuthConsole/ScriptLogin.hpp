@@ -56,7 +56,7 @@ void RunLogin(IAuthService& service)
   if (status == AuthStatus::Success) {
     DEBUG((DEBUG_INFO, "AUTH-OK role=%a\n", AuthRoleName(role)));
   } else if (status == AuthStatus::UserLockedOut) {
-    DEBUG((DEBUG_INFO, "AUTH-LOCKOUT code=HB-AUTH-04 role=%a\n", AuthRoleName(role)));
+    DEBUG((DEBUG_INFO, "AUTH-LOCKOUT code=HB-AUTH-04 text=%a role=%a\n", HbErrorTextByCode("HB-AUTH-04"), AuthRoleName(role)));
   } else {
     ReportStatus("AUTH-FAIL", status);
   }
@@ -68,7 +68,7 @@ void RunProvision(IAuthService& service)
   char release[kAuthTextMax] = {};
   char* parts[kAuthMaxParts] = {};
   if (!ReadFwCfgText("opt/hb/auth-release-secret", release, sizeof(release))) {
-    DEBUG((DEBUG_INFO, "AUTH-PROVISION-FAIL code=HB-AUTH-02\n"));
+    DEBUG((DEBUG_INFO, "AUTH-PROVISION-FAIL code=HB-AUTH-02 text=%a\n", HbErrorTextByCode("HB-AUTH-02")));
     return;
   }
   if (!ReadFwCfgText("opt/hb/auth-keys", keys, sizeof(keys))) {

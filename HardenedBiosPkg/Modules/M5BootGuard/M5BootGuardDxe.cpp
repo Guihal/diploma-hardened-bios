@@ -308,7 +308,7 @@ void SealBeforeStart()
       Halt(kPostBootUki, HbError::TpmUnavailable, "lock");
       break;
     case hb::bootguard::SealDecision::WarnExportFailed:
-      DEBUG((DEBUG_WARN, "M5-BOOT-SEAL export=%a journal=ok\n", HbErrorCode(exported.Error())));
+      DEBUG((DEBUG_WARN, "M5-BOOT-SEAL export=%a text=%a journal=ok\n", HbErrorCode(exported.Error()), HbErrorText(exported.Error())));
       DEBUG((DEBUG_INFO, "M5-BOOT-SEAL export=0 lock=1\n"));
       break;
     case hb::bootguard::SealDecision::Proceed:

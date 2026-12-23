@@ -7,7 +7,7 @@ void RunReset(IAuthService& service)
 {
   char release[kAuthTextMax] = {};
   if (!ReadFwCfgText("opt/hb/auth-release-secret", release, sizeof(release))) {
-    DEBUG((DEBUG_INFO, "AUTH-RESET-FAIL code=HB-AUTH-02\n"));
+    DEBUG((DEBUG_INFO, "AUTH-RESET-FAIL code=HB-AUTH-02 text=%a\n", HbErrorTextByCode("HB-AUTH-02")));
     return;
   }
   const AuthStatus status = service.ResetByReleaseSecret(
