@@ -153,6 +153,12 @@
   **Остаток T-SB-6:** после удаления PK при фазе «завершено» M11 останавливает HB-SB-01 раньше,
   чем M2 вернул бы HB-NVR-04; docs/architecture.md ожидает HB-NVR-04, раздел M11 — останов
   HB-SB-01. Конфликт первоисточников — решение архитектуры/владельца.
+  **Человекочитаемые коды ошибок закрыты гейтом (job-b4ccc49e, ok:true), коммит c9232a0.**
+  Один владелец таблицы: HbManifestLib/HbErrors.cpp + контракт Include/HbErrorText.h
+  (HbErrorTextByCode: неизвестный код → нейтральный текст с кодом, NULL безопасен). Все точки
+  остановов печатают HB-REASON code=… text=… перед неизменным HB-HALT; дубли switch удалены,
+  мёртвый JournalBoot.hpp удалён. Host TEST-OK (новый тест lookup), release/diag BUILD-OK,
+  live: тексты на HB-TPM-01/HB-HW-01/HB-SEC-02/HB-AUTH-02, штатная загрузка HB-E2E-OK phase=bds.
 - **U12 (послеаутентификационный конвейер BDS) делегирован (21.12.2026):** job-b0f4397d
   (task, subq-savant, TASK-u5-8-u12-continuation.md). Цель: в PlatformBootManagerAfterConsole
   после M2 — вход M3 (один скрытый пароль), при успехе BootGuard->BootUki() (M5: UKI из ESP →
