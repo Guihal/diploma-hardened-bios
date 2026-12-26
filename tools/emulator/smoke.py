@@ -185,7 +185,8 @@ def run_vm(work, tpm_dir, swtpm_log, ovmf, qemu_err, swtpm_err, given):
     try:
         wait_socket(tpm_dir / "swtpm.sock", 10)
         qemu = subprocess.Popen(
-            ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-m", "1024", "-smp", "2",
+            [sys.executable, "-I", str(Path(__file__).with_name("qemu_epoll.py")),
+             "-machine", "q35,accel=kvm", "-cpu", "host", "-m", "1024", "-smp", "2",
              "-drive", f"if=pflash,format=raw,readonly=on,file={ovmf}",
              "-drive", f"if=pflash,format=raw,file={work / 'OVMF_VARS.4m.fd'}",
              "-chardev", f"socket,id=chrtpm,path={tpm_dir / 'swtpm.sock'}",

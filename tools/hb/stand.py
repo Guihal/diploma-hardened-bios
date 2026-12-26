@@ -345,7 +345,8 @@ class Stand:
             _wait_socket(self.control, 10)
         if self.inject in SECTION_FAULTS:
             code = diagnostic.corrupt_section(self.profile, code, self.work, self.inject)
-        qemu = ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-m", "1024", "-smp", "2",
+        launcher = config.ROOT / "tools/emulator/qemu_epoll.py"
+        qemu = [sys.executable, "-I", str(launcher), "-machine", "q35,accel=kvm", "-cpu", "host", "-m", "1024", "-smp", "2",
                 "-global", "ICH9-LPC.disable_s3=1",
                 "-drive", f"if=pflash,format=raw,readonly=on,file={code}",
                 "-drive", f"if=pflash,format=raw,file={self.work / 'HB_VARS.fd'}"]
@@ -376,7 +377,14 @@ class Stand:
                  "-debugcon", f"file:{self.debug_log}", "-global", "isa-debugcon.iobase=0x402"]
         self.qemu = subprocess.Popen(qemu, stdout=self.qemu_err, stderr=self.qemu_err,
                                      preexec_fn=_die_with_parent)
-        self.sock = qmp_connect(self.qmp_path, 15)
+        try:
+            self.sock = qmp_connect(self.qmp_path, 15)
+        except (OSError, RuntimeError) as error:
+            with (self.work / "qemu.err").open("rb") as stream:
+                reason = stream.readline(512).decode(errors="replace").strip()
+            if reason.startswith("HB-QEMU:"):
+                raise RuntimeError(reason) from error
+            raise
         qmp_command(self.sock, {"execute": "qmp_capabilities"})
         tree = qmp_command(self.sock, {"execute": "human-monitor-command",
                                       "arguments": {"command-line": "info qtree"}})

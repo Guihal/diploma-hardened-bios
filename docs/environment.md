@@ -14,10 +14,11 @@
 
 | пакет | версия | назначение |
 | --- | --- | --- |
-| `qemu-desktop` (база `qemu-base`) | 11.1.3-1 | эмулятор q35, OVMF |
-| `edk2-ovmf` | 202608-1 | прошивка OVMF (`OVMF_CODE.secboot.4m.fd`, `OVMF_VARS.4m.fd`) |
+| `qemu-desktop` (база `qemu-base`) | 11.1.4-1 | эмулятор q35, OVMF |
+| `libseccomp` | 2.6.2-1 | локальный фильтр системных вызовов QEMU |
+| `edk2-ovmf` | 202611-1 | прошивка OVMF (`OVMF_CODE.secboot.4m.fd`, `OVMF_VARS.4m.fd`) |
 | `swtpm` | 0.10.2 | эмулятор TPM 2.0 (Unix socket + канал управления) |
-| `edk2-shell` | 202608-1 | UEFI Shell как диагностическая среда (отдельный пакет) |
+| `edk2-shell` | 202611-1 | UEFI Shell как диагностическая среда (отдельный пакет) |
 | `python` | 3.14.10 | скрипты проверки |
 
 `/dev/kvm` присутствует, права `0666`; аппаратная виртуализация используется (`-enable-kvm`).
@@ -31,7 +32,7 @@
 ```bash
 swtpm socket --tpm2 --tpmstate dir=<work>/tpm --ctrl type=unixio,path=<work>/tpm/swtpm.sock \
   --log file=<work>/swtpm.log,level=20 &
-qemu-system-x86_64 -machine q35,accel=kvm -cpu host -m 1024 -smp 2 \
+python3 -I tools/emulator/qemu_epoll.py -machine q35,accel=kvm -cpu host -m 1024 -smp 2 \
   -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd \
   -drive if=pflash,format=raw,file=<work>/OVMF_VARS.4m.fd \
   -chardev socket,id=chrtpm,path=<work>/tpm/swtpm.sock \

@@ -149,6 +149,19 @@ def close_window(stand):
         raise RuntimeError("Ошибка завершения QEMU")
 
 
+def check_epoll(pid):
+    # Опрос QMP может скрыть зависание TPM. Проверяем и сам выбор fdmon (Q2).
+    targets = set()
+    for fd in Path(f"/proc/{pid}/fd").iterdir():
+        try:
+            targets.add(str(fd.readlink()))
+        except FileNotFoundError:
+            continue  # QEMU успел закрыть временный дескриптор
+    if "anon_inode:[io_uring]" in targets or "anon_inode:[eventpoll]" not in targets:
+        raise RuntimeError("QEMU не перешёл на профиль epoll без io_uring")
+    print("HB-QEMU-EPOLL-OK")
+
+
 def run(directory, timeout, faults):
     if not release.SECRET_FILE.is_file():
         raise ValueError("Нет секрета выпуска")
@@ -161,6 +174,7 @@ def run(directory, timeout, faults):
         with stand:
             ui = Console(stand, timeout)
             if case == "setup":
+                check_epoll(stand.qemu.pid)
                 ui.setup(secret)
                 continue
             ui.expect("BOOT-INPUT role=user")
