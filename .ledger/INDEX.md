@@ -266,3 +266,5 @@
   отключение альтернативных путей BDS. Фиксы: EfiBootManagerConnectAll в CheckBootMedia;
   ParseGpt(buf, …, buf+kSectorSize) — сдвиг на сектор. 23 host-теста; packaging HB-DXE-MAP
   ranges=79; live HB-E2E-OK с маркерами M5; красная линия HB-BOOT-04. Details: firmware.md:415.
+
+- [Защищённый выпуск q35](firmware.md#защищённый-выпуск-для-q35) — M3/M10, M11, M7, Linux и состояние хоста.
