@@ -382,8 +382,8 @@ class Stand:
         except subprocess.TimeoutExpired:
             _terminate(self.swtpm, 10)
 
-    def wait_phase(self, phase, timeout):
-        return wait_phase(self, phase, timeout)
+    def wait_phase(self, phase, timeout, boot_fault=None):
+        return wait_phase(self, phase, timeout, boot_fault)
 
     def debugcon_text(self):
         if not self.debug_log.exists():

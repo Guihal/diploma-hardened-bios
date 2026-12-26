@@ -24,7 +24,15 @@ FAULT_HALTS = {
     "tcg-final-events": (0x84, "HB-TPM-04", "Final events table"),
     "tcg-exit-measure": (0x84, "HB-TPM-04", "ExitBootServices invocation not measured"),
 }
-HALT_LINE = re.compile(r"HB-HALT post=0x([0-9a-fA-F]{2}) code=(HB-[A-Z]+-\d+) reason=(.+)")
+BOOT_FAULT_HALTS = {
+    "esp-extra": (0x88, "HB-BOOT-04", "esp-contents"),
+    "esp-missing-uki": (0x88, "HB-BOOT-05", "esp-contents"),
+    "uki-tamper": (0x8A, "HB-BOOT-02", "uki-digest"),
+    "pci-extra": (0x8B, "HB-HW-01", "pci"),
+    "disk-guid-change": (0x8B, "HB-HW-02", "disk"),
+    "drop-pk": (0x8C, "HB-SB-01", "sb-violation"),
+}
+HALT_LINE = re.compile(r"^HB-HALT post=0x([0-9a-fA-F]{2}) code=(HB-[A-Z]+-\d+) reason=(.+)")
 
 PCR_FRAME = re.compile(
     r"HB-PCRA index=(\d+) actual=([0-9a-fA-F]{64}) recomputed=([0-9a-fA-F]{64}) match=([01])")
@@ -106,7 +114,7 @@ def check_pcr(stand, indices_text, timeout):
     return 0 if ok else 1
 
 
-def wait_phase(stand, phase, timeout):
+def wait_phase(stand, phase, timeout, boot_fault=None):
     if phase == "bds":
         # Кадр сам по себе не подтверждает переход из DXE в BDS.
         deadline = time.monotonic() + timeout
@@ -116,9 +124,9 @@ def wait_phase(stand, phase, timeout):
     if phase == "halt":
         line, match = wait_marker(stand, HALT_LINE, timeout)
         actual = (int(match[1], 16), match[2], match[3])
-        expected = FAULT_HALTS.get(stand.inject)
+        expected = BOOT_FAULT_HALTS[boot_fault] if boot_fault else FAULT_HALTS.get(stand.inject)
         if expected and actual != expected:
-            raise RuntimeError(f"{stand.inject}: ожидалось {expected}, получено {line}")
+            raise RuntimeError(f"{boot_fault or stand.inject}: ожидалось {expected}, получено {line}")
         if stand.no_tpm and actual != (0x81, "HB-TPM-01", "TPM2 instance required"):
             raise RuntimeError(f"без TPM ожидался HB-TPM-01, получено {line}")
         time.sleep(2.0)

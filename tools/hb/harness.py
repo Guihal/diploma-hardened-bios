@@ -22,7 +22,7 @@ from pathlib import Path
 
 import config
 import scenarios
-from observations import FAULT_HALTS, check_pcr, pcr_frames, wait_marker
+from observations import BOOT_FAULT_HALTS, FAULT_HALTS, check_pcr, pcr_frames, wait_marker
 from qmp import screendump, send_keys
 from stand import (Stand, disk_with_changed_disk_guid, disk_with_extra_esp_file, disk_without_uki,
                    disk_with_tampered_uki, drop_secure_boot_keys)
@@ -30,22 +30,63 @@ from stand import (Stand, disk_with_changed_disk_guid, disk_with_extra_esp_file,
 SCREEN_TIMEOUT = 90.0
 
 
-def wait_text(stand, pattern, timeout, offsets):
-    """Ждёт строку в debugcon или serial начиная с offset; возвращает её."""
-    regex = re.compile(pattern)
+def wait_kernel(stand, timeout, debug_start):
+    """После M3 ждём старт Linux в serial или явный останов в debugcon."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        for path, start in offsets.items():
-            if not path.exists():
-                continue
-            lines = path.read_text(encoding="utf8", errors="replace").splitlines()
-            for line in lines[start:]:
-                if regex.search(line):
-                    return line
+        for line in stand.debugcon_text().splitlines(keepends=True)[debug_start:]:
+            if line.endswith("\n") and line.startswith("HB-HALT "):
+                return line.rstrip("\r\n")
+        if stand.serial_log.exists():
+            serial = stand.serial_log.read_text(encoding="utf8", errors="replace")
+            for line in serial.splitlines(keepends=True):
+                if line.endswith("\n") and re.match(r"^(?:Linux version |HB-INIT-READY\b)", line):
+                    return line.rstrip("\r\n")
         if stand.qemu.poll() is not None:
-            raise RuntimeError("QEMU завершился до ожидаемого события")
+            raise RuntimeError("QEMU завершился до запуска ядра или HB-HALT")
         time.sleep(0.2)
-    raise RuntimeError(f"маркер {pattern!r} не появился за {timeout} с")
+    raise RuntimeError(f"после успешного входа за {timeout} с не наблюдалось старта ядра или HB-HALT")
+
+
+DISK_VARIANTS = {
+    "esp-extra": disk_with_extra_esp_file,
+    "esp-missing-uki": disk_without_uki,
+    "uki-tamper": disk_with_tampered_uki,
+    "disk-guid-change": disk_with_changed_disk_guid,
+}
+
+
+def validate_boot(parser, args):
+    """Отсеять конфликтующие проверки до изменения диска, TPM или переменных."""
+    faults = [name for name in BOOT_FAULT_HALTS if getattr(args, name.replace("-", "_"))]
+    if len(faults) + bool(args.inject) + args.no_tpm > 1:
+        parser.error("за один запуск допустима только одна неисправность")
+    fault = faults[0] if faults else None
+    if fault or args.inject or args.no_tpm:
+        if (not args.boot or args.script or args.crash_during_write or args.expect == "bds"
+                or args.pcr is not None or args.recompute_eventlog or args.pcr_dump or args.send_key is not None):
+            parser.error("неисправность требует отдельного запуска --boot с ожиданием останова")
+        if args.pcr_banks != "sha256":
+            parser.error("неисправность несовместима с изменением банков TPM через --pcr-banks")
+        if fault and args.expect != "halt":
+            parser.error(f"--{fault} требует --expect halt")
+        if fault in DISK_VARIANTS and not args.disk:
+            parser.error(f"--{fault} требует --disk")
+        if fault == "drop-pk" and not args.preserve:
+            parser.error("--drop-pk требует --preserve")
+        if (fault == "uki-tamper") != (args.boot_password is not None):
+            parser.error("среди неисправностей только --uki-tamper требует и допускает --boot-password")
+        args.expect = "halt"
+    if args.boot_password is not None:
+        if (not args.boot or args.script or args.crash_during_write or args.send_key is not None
+                or args.pcr is not None or args.recompute_eventlog or args.pcr_dump):
+            parser.error("--boot-password требует отдельного запуска --boot")
+        if args.expect == "halt" and args.boot_expect not in (None, "halt"):
+            parser.error("--expect halt несовместим с ожиданием boot или retry")
+        args.boot_expect = args.boot_expect or ("halt" if args.expect == "halt" else "boot")
+    elif args.boot_role != "user" or args.boot_expect is not None:
+        parser.error("--boot-role и --boot-expect требуют --boot-password")
+    return fault
 
 
 def main(argv):
@@ -57,8 +98,8 @@ def main(argv):
     parser.add_argument("--send-key", metavar="KEYS", help="клавиши через QMP после достижения фазы")
     parser.add_argument("--boot-password", metavar="PASSWORD",
                         help="ввести пароль в предзагрузочное приглашение M3 и дождаться итога")
-    parser.add_argument("--boot-expect", choices=("boot", "retry", "halt"), default="boot",
-                        help="ожидаемый итог --boot-password (по умолчанию boot: передача ядру)")
+    parser.add_argument("--boot-expect", choices=("boot", "retry", "halt"),
+                        help="ожидаемый итог --boot-password (halt при --expect halt, иначе boot)")
     parser.add_argument("--boot-role", choices=("user", "admin"), default="user",
                         help="роль входа: admin посылает Tab в приглашении M3 (по умолчанию user)")
     parser.add_argument("--debugcon", nargs="?", const="-", metavar="FILE",
@@ -116,37 +157,14 @@ def main(argv):
                              "и собранный --diag; ожидается HB-SB-01)")
     args = parser.parse_args(argv)
 
-    disk_variants = [name for name, used in (("--esp-extra", args.esp_extra),
-                                            ("--esp-missing-uki", args.esp_missing_uki),
-                                            ("--uki-tamper", args.uki_tamper),
-                                            ("--disk-guid-change", args.disk_guid_change)) if used]
-    if len(disk_variants) > 1:
-        parser.error(f"варианты диска несовместимы: {' '.join(disk_variants)}")
-    if args.esp_extra:
-        if not args.disk or args.expect != "halt":
-            parser.error("--esp-extra требует --disk и --expect halt")
-        args.disk = disk_with_extra_esp_file(Path(args.disk))
-    if args.esp_missing_uki:
-        if not args.disk or args.expect != "halt":
-            parser.error("--esp-missing-uki требует --disk и --expect halt")
-        args.disk = disk_without_uki(Path(args.disk))
-    if args.uki_tamper:
-        if not args.disk or args.expect != "halt" or args.boot_password is None:
-            parser.error("--uki-tamper требует --disk, --boot-password и --expect halt")
-        args.disk = disk_with_tampered_uki(Path(args.disk))
-    if args.disk_guid_change:
-        if not args.disk or args.expect != "halt":
-            parser.error("--disk-guid-change требует --disk и --expect halt")
-        args.disk = disk_with_changed_disk_guid(Path(args.disk))
-    if args.pci_extra and args.expect != "halt":
-        parser.error("--pci-extra требует --expect halt")
-    if args.boot_password is not None and (not args.boot or args.send_key):
-        parser.error("--boot-password требует --boot и несовместим с --send-key")
-    if args.boot_password is None and args.boot_role != "user":
-        parser.error("--boot-role требует --boot-password")
+    fault = validate_boot(parser, args)
+    if fault in DISK_VARIANTS:
+        try:
+            args.disk = DISK_VARIANTS[fault](Path(args.disk))
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            print(f"HB-E2E-FAIL {fault} {error}")
+            return 1
     if args.drop_pk:
-        if not args.preserve or args.expect != "halt":
-            parser.error("--drop-pk требует --preserve и --expect halt")
         try:
             drop_secure_boot_keys(args.profile, args.timeout, args.disk)
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
@@ -155,11 +173,6 @@ def main(argv):
 
     if args.code is None and (args.diag or args.script or args.crash_during_write):
         args.code = config.diagnostic_code(args.profile)
-    if args.inject or args.no_tpm:
-        if (not args.boot or args.script or args.crash_during_write or args.expect == "bds"
-                or args.pcr or args.recompute_eventlog or args.send_key or (args.inject and args.no_tpm)):
-            parser.error("инъекция требует отдельного запуска --boot с ожиданием останова")
-        args.expect = "halt"
     if args.inject == "tpm-extra-bank":
         args.pcr_banks = "sha256,sha1"
     elif args.inject == "tpm-inactive-sha256":
@@ -201,35 +214,30 @@ def main(argv):
             # При вводе пароля ожидание останова откладывается: до входа его
             # не будет, halt наступает уже после отправки пароля.
             if args.expect and not (args.expect == "halt" and args.boot_password is not None):
-                stand.wait_phase(args.expect, args.timeout)
+                stand.wait_phase(args.expect, args.timeout, fault)
             if args.pcr or args.recompute_eventlog:
                 return check_pcr(stand, args.pcr or "0,2,4,5,7", args.timeout)
             if args.boot_password is not None:
                 import keyboard
                 wait_marker(stand, r"^M3-BOOT-INPUT", args.timeout)
-                offsets = {stand.debug_log: len(stand.debugcon_text().splitlines()),
-                           stand.serial_log: 0}
                 if args.boot_role == "admin":
                     # Tab под Lockdown переключает роль; ждём приглашение admin.
+                    start = stand.debugcon_text().count("\n")
                     keyboard.press(stand, "tab")
-                    wait_text(stand, r"^M3-BOOT-INPUT role=admin", args.timeout, offsets)
-                    offsets = {stand.debug_log: len(stand.debugcon_text().splitlines()),
-                               stand.serial_log: 0}
+                    wait_marker(stand, r"^M3-BOOT-INPUT role=admin$", args.timeout, start)
+                start = stand.debugcon_text().count("\n")
                 keyboard.submit(stand, args.boot_password)
-                line = wait_text(
-                    stand,
-                    r"(?:^Linux version |^M3-BOOT-OK|^M3-BOOT-REFUSED|^HB-HALT|^M3-BOOT-RETRY)",
-                    args.timeout, offsets)
+                line, _ = wait_marker(
+                    stand, r"^(?:M3-BOOT-OK |M3-BOOT-REFUSED|HB-HALT |M3-BOOT-RETRY)",
+                    args.timeout, start)
                 print(line)
                 if line.startswith("M3-BOOT-OK"):
-                    try:
-                        # Ядро с quiet не печатает "Linux version": готовность
-                        # initramfs (HB-INIT-READY в serial) - наблюдаемый старт.
-                        line = wait_text(stand, r"(?:^Linux version |^HB-INIT-READY|^HB-HALT)",
-                                         args.timeout, offsets)
-                        print(line)
-                    except RuntimeError as error:
-                        print(f"HB-BOOT-DIAG {error}")
+                    # При quiet старт Linux наблюдаем по готовности initramfs в serial.
+                    # Таймаут или выход QEMU не являются подтверждением останова.
+                    line = wait_kernel(stand, args.timeout, start)
+                    print(line)
+                elif fault == "uki-tamper":
+                    raise RuntimeError("проверка UKI не дошла до успешного входа M3")
                 observed = ("boot" if line.startswith(("Linux version", "HB-INIT-READY")) else
                             "retry" if line.startswith("M3-BOOT-RETRY") else "halt")
                 print(f"HB-BOOT-OBSERVED {observed}")
@@ -237,7 +245,7 @@ def main(argv):
                     print(f"HB-BOOT-FAIL ожидалось {args.boot_expect}, получено {observed}")
                     return 1
                 if args.boot_expect == "halt":
-                    stand.wait_phase("halt", args.timeout)
+                    stand.wait_phase("halt", args.timeout, fault)
             if args.send_key:
                 send_keys(stand.sock, args.send_key)
                 time.sleep(1.0)
