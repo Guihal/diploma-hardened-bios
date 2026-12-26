@@ -23,6 +23,7 @@
   CONSTRUCTOR    = M6ImageGateConstructor
 
 [Sources]
+  ../../Library/HbJournalCore/JournalFields.cpp
   M6ImageGate.cpp
   M6ImageGateCore.cpp
   M6ImageGateCore.hpp
@@ -35,6 +36,8 @@
   HardenedBiosPkg/HardenedBiosPkg.dec
 
 [LibraryClasses]
+  UefiRuntimeServicesTableLib
+  BaseMemoryLib
   BaseLib
   DebugLib
   PcdLib

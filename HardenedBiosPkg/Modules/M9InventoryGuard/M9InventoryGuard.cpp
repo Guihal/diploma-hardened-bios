@@ -5,7 +5,7 @@
   M5 из PlatformBootManagerAfterConsole после подключения контроллеров и до
   собственных проверок носителя, поэтому M9 реагирует раньше M5 (T-HW-2).
   Источники инвентаря: EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL для PCI/PCIe и
-  BlockIo/DiskIo для идентификатора накопителя (раздел «Контроль состава
+  PassThru или DiskIo для идентификатора накопителя (раздел «Контроль состава
   аппаратуры»).
 
   Отказ = останов: POST-код 0x8B, HB-HW-01/HB-HW-02 на debugcon, событие в
@@ -26,71 +26,19 @@ extern "C" {
 
 #include <HbEventCatalog.hpp>
 #include <HbInventoryGuard.hpp>
-#include <HbJournalCore.hpp>
+#include <HbJournalDxe.hpp>
 #include <HbJournalFormat.hpp>
 #include <HbTcg.hpp>
 
 #include "../../Library/HbSecManifestCheck/PlatformManifest.hpp"
 #include "M9InventoryGuardCore.hpp"
+#include "../M7Journal/TcgEvidence.hpp"
 
 namespace hb::m9 {
-namespace {
-
-EFI_GUID GuidFromBytes(const std::uint8_t (&bytes)[16])
-{
-  EFI_GUID guid;
-  static_assert(sizeof(guid) == sizeof(bytes), "EFI_GUID и Guid: 16 байт");
-  CopyMem(&guid, bytes, sizeof(guid));
-  return guid;
-}
-
-JournalTime ReadRtcTime()
-{
-  JournalTime out {};
-  EFI_TIME time;
-  ZeroMem(&time, sizeof(time));
-  if (EFI_ERROR(gRT->GetTime(&time, NULL))) {
-    return out;
-  }
-  out.year = time.Year;
-  out.month = time.Month;
-  out.day = time.Day;
-  out.hour = time.Hour;
-  out.minute = time.Minute;
-  out.second = time.Second;
-  out.nanosecond = time.Nanosecond;
-  out.timeZone = time.TimeZone;
-  out.daylight = time.Daylight;
-  return out;
-}
-
-/// Записать событие в журнал M7, если его интерфейс уже установлен.
-/// Неудача журнала не подменяет отказ по аппаратуре: она только логируется.
-void AppendJournal(HbEventCode code)
-{
-  EFI_GUID journalGuid = GuidFromBytes(kJournalProtocolGuid.bytes);
-  JournalProtocol* journal = nullptr;
-  if (EFI_ERROR(gBS->LocateProtocol(&journalGuid, NULL, reinterpret_cast<VOID**>(&journal))) ||
-      journal == nullptr || journal->Signature != kJournalProtocolSignature ||
-      journal->Journal == nullptr) {
-    DEBUG((DEBUG_WARN, "M9: интерфейс журнала M7 недоступен, событие не записано\n"));
-    return;
-  }
-  JournalEvent event;
-  event.code = static_cast<std::uint16_t>(code);
-  event.subject = JournalSubject::Unspecified;
-  event.time = ReadRtcTime();
-  event.timeValid = JournalTimeIsValid(event.time);
-  const HbResult<void> appended = journal->Journal->Append(event);
-  if (!appended) {
-    DEBUG((DEBUG_WARN, "M9: запись события в журнал не удалась\n"));
-  }
-}
-
-} // namespace
-
 void Halt(HbError error, const char* reason)
 {
+  audit::Failure(error == HbError::HardwareDiskMismatch ? HbEventCode::HardwareDiskChanged
+                                                       : HbEventCode::HardwareDeviceChanged, error);
   HbTcgHalt(kPostInventory, HbErrorCode(error), reason);
   CpuDeadLoop();
 }
@@ -106,25 +54,28 @@ EFI_STATUS EFIAPI RunInventoryCheck(VOID)
   }
   const HardwareInventory expected = manifest.Inventory();
   HardwareInventory actual {};
-  if (!ReadActualInventory(actual)) {
-    AppendJournal(HbEventCode::HardwareDeviceChanged);
-    Halt(HbError::HardwareDeviceMismatch, "source");
+  const auto status = ReadActualInventory(actual);
+  if (status != HbError::None) {
+    Halt(status, "source");
   }
   DEBUG((DEBUG_INFO, "M9: манифест PCI=%u диск=%u; факт PCI=%u диск=%u\n",
          static_cast<UINTN>(expected.pciCount), static_cast<UINTN>(expected.diskCount),
          static_cast<UINTN>(actual.pciCount), static_cast<UINTN>(actual.diskCount)));
+  // Измеряем считанное оборудование, включая случай несовпадения с выпуском.
+  EFI_TCG2_PROTOCOL* tcg = nullptr;
+  if (!CanonicalizeInventory(actual) ||
+      EFI_ERROR(gBS->LocateProtocol(&gEfiTcg2ProtocolGuid, nullptr, reinterpret_cast<VOID**>(&tcg))) ||
+      !MeasurePlatform(tcg, SIGNATURE_32('H','B','I','V'), &actual, sizeof(actual))) {
+    audit::Stop(HbError::TpmEventLogIncomplete);
+  }
+  DEBUG((DEBUG_INFO, "M9: PCR6 inventory TCG-OK\n"));
   const InventoryAction action = CompareInventory(expected, actual);
   if (action == InventoryAction::DenyDevice) {
-    AppendJournal(HbEventCode::HardwareDeviceChanged);
     Halt(HbError::HardwareDeviceMismatch, "pci");
   }
   if (action == InventoryAction::DenyDisk) {
-    AppendJournal(HbEventCode::HardwareDiskChanged);
     Halt(HbError::HardwareDiskMismatch, "disk");
   }
-  // Успех этапа BDS для таблицы 20; отдельного кода «состав проверен» каталог
-  // не содержит (DERIVED: результат этапа, а не изменение).
-  AppendJournal(HbEventCode::BootStageBdsOk);
   DEBUG((DEBUG_INFO, "M9: состав аппаратуры совпадает с выпуском\n"));
   return EFI_SUCCESS;
 }

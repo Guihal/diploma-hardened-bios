@@ -50,7 +50,7 @@ class M10AuthVault final : public IAuthVault {
   {
     HbResult<VaultValue> value = store_.Read(VerifierId(role));
     if (!value) {
-      return HbResult<void>::Fail(HbError::AuthStorageCorrupt);
+      return HbResult<void>::Fail(value.Error());
     }
     defined = value.Value().defined;
     if (!defined) {
@@ -75,19 +75,47 @@ class M10AuthVault final : public IAuthVault {
     return written;
   }
 
-  HbResult<void> ClearVerifier(AuthRole role) override
+  HbResult<void> ResetCounters() override
   {
-    std::uint8_t record[kAuthVerifierRecordSize] = {};
-    HbResult<void> written = store_.Write(VerifierId(role), record, sizeof(record));
+    auto roles = store_.Read(VaultId::AuthRoles);
+    if (!roles) return HbResult<void>::Fail(roles.Error());
+    if (!roles.Value().defined || roles.Value().size != kRolesSize ||
+        roles.Value().data[kRolesReady] != kRolesOperating)
+      return HbResult<void>::Fail(HbError::AuthStorageCorrupt);
+    WriteLe32(roles.Value().data + RoleOffset(VaultId::UserFailCount), 0);
+    WriteLe32(roles.Value().data + RoleOffset(VaultId::AdminFailCount), 0);
+    auto result = store_.Write(VaultId::AuthRoles, roles.Value().data, kRolesSize);
+    SecureWipe(roles.Value().data, kRolesSize);
+    return result;
+  }
+
+  HbResult<bool> Ready() override
+  {
+    auto roles = store_.Read(VaultId::AuthRoles);
+    if (!roles) return HbResult<bool>::Fail(roles.Error());
+    if (!roles.Value().defined || roles.Value().size != kRolesSize)
+      return HbResult<bool>::Fail(HbError::AuthStorageCorrupt);
+    return HbResult<bool>::Ok(roles.Value().data[kRolesReady] == kRolesOperating);
+  }
+
+  HbResult<void> ReplaceRoles(const AuthVerifier (*pair)[2]) override
+  {
+    static_assert(sizeof(AuthVerifier) == kRoleVerifierSize);
+    std::uint8_t record[kRolesSize] = {};
+    if (pair) {
+      CopyMem(record, *pair, sizeof(*pair));
+      record[kRolesReady] = kRolesOperating;
+    }
+    auto result = store_.Write(VaultId::AuthRoles, record, sizeof(record));
     SecureWipe(record, sizeof(record));
-    return written;
+    return result;
   }
 
   HbResult<void> ReadFailCount(AuthRole role, std::uint32_t& count) override
   {
     HbResult<VaultValue> value = store_.Read(FailCountId(role));
     if (!value) {
-      return HbResult<void>::Fail(HbError::AuthStorageCorrupt);
+      return HbResult<void>::Fail(value.Error());
     }
     if (!value.Value().defined) {
       count = 0;

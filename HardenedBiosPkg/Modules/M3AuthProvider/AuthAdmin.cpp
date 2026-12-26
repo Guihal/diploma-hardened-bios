@@ -10,27 +10,12 @@ AuthStatus AuthCore::ResetByReleaseSecret(const std::uint8_t* releaseSecret,
   if (!policyResult) {
     return AuthStatus::StorageCorrupt;
   }
-  HbResult<void> release = CheckReleaseSecret(releaseSecret, releaseLength, policyResult.Value());
-  if (!release) {
-    (void)RecordEvent(HbEventCode::AuthReleaseSecretFailure, AuthRole::ReleaseSecret, true, 1);
-    return release.Error() == HbError::AuthStorageCorrupt ? AuthStatus::StorageCorrupt
-                                                          : AuthStatus::NotProvisioned;
-  }
-
-  // Журнал, сведения о зачислении ключей и состояние платформы не трогаются.
-  HbResult<void> userClear = vault_.ClearVerifier(AuthRole::User);
-  HbResult<void> adminClear = vault_.ClearVerifier(AuthRole::SecurityAdmin);
-  HbResult<void> userCount = vault_.WriteFailCount(AuthRole::User, 0);
-  HbResult<void> adminCount = vault_.WriteFailCount(AuthRole::SecurityAdmin, 0);
-  if (!userClear || !adminClear || !userCount || !adminCount) {
-    return AuthStatus::StorageCorrupt;
-  }
+  const auto status = AuthorizeRelease(releaseSecret, releaseLength, policyResult.Value());
+  if (status != AuthStatus::Success) return status;
   adminSession_ = false;
-  if (!RecordEvent(HbEventCode::SecurityProductReset, AuthRole::ReleaseSecret, true, 0) ||
-      !RecordEvent(HbEventCode::AuthReleaseSecretSuccess, AuthRole::ReleaseSecret, true, 0)) {
-    return AuthStatus::StorageCorrupt;
-  }
-  return AuthStatus::Success;
+  auto committed = vault_.ReplaceRoles(nullptr);
+  if (!committed) return AuthFailure(committed.Error());
+  return AuthResult(RecordEvent(HbEventCode::SecurityProductReset, AuthRole::ReleaseSecret, true, 0));
 }
 
 AuthStatus AuthCore::ResetInteractive() noexcept
@@ -44,6 +29,22 @@ AuthStatus AuthCore::ResetInteractive() noexcept
   return status;
 }
 
+AuthStatus AuthCore::ResetCountersInteractive() noexcept
+{
+  auto policy = LoadPolicy();
+  if (!policy) return AuthStatus::StorageCorrupt;
+  AuthInput secret;
+  std::size_t length = 0;
+  auto status = ReadCredential(AuthRole::ReleaseSecret, secret.bytes, sizeof(secret.bytes), length);
+  if (status != AuthStatus::Success) return status;
+  status = AuthorizeRelease(secret.bytes, length, policy.Value());
+  if (status != AuthStatus::Success) return status;
+  adminSession_ = false;
+  auto committed = vault_.ResetCounters();
+  if (!committed) return AuthFailure(committed.Error());
+  return AuthResult(RecordEvent(HbEventCode::SecurityCountersReset, AuthRole::ReleaseSecret, true, 0));
+}
+
 AuthStatus AuthCore::ChangePassword(AuthRole target, const std::uint8_t* newPassword,
                                     std::size_t length) noexcept
 {
@@ -54,29 +55,24 @@ AuthStatus AuthCore::ChangePassword(AuthRole target, const std::uint8_t* newPass
   if (!policyResult) {
     return AuthStatus::StorageCorrupt;
   }
-  if (!PasswordLengthAllowed(policyResult.Value(), length)) {
-    (void)RecordEvent(HbEventCode::AuthLoginFailure, AuthRole::SecurityAdmin, true, 1);
-    return AuthStatus::LengthViolation;
+  // Субъект — администратор. Код различает цель и исход (таблица 2.7, .ledger/firmware.md).
+  const bool user = target == AuthRole::User;
+  const auto reject = [this, user](AuthStatus failure) {
+    const auto code = user ? HbEventCode::AuthUserPasswordRejected : HbEventCode::AuthAdminPasswordRejected;
+    return AuthResult(RecordEvent(code, AuthRole::SecurityAdmin, true, 1), failure);
+  };
+  if (!newPassword || !PasswordLengthAllowed(policyResult.Value(), length)) {
+    return reject(AuthStatus::LengthViolation);
   }
-  std::uint8_t salt[kAuthSaltSize] = {};
-  std::uint8_t verifier[kAuthVerifierSize] = {};
-  if (!entropy_.Fill(salt, sizeof(salt))) {
-    SecureWipe(salt, sizeof(salt));
-    return AuthStatus::StorageCorrupt;
-  }
-  HbResult<void> derived = DeriveVerifier(newPassword, length, salt, verifier,
-                                         policyResult.Value().pbkdf2Iterations);
-  if (!derived || !vault_.WriteVerifier(target, salt, verifier)) {
-    SecureWipe(salt, sizeof(salt));
-    SecureWipe(verifier, sizeof(verifier));
-    return AuthStatus::StorageCorrupt;
-  }
-  SecureWipe(salt, sizeof(salt));
-  SecureWipe(verifier, sizeof(verifier));
-  if (!RecordEvent(HbEventCode::AuthPasswordChanged, AuthRole::SecurityAdmin, true, 0)) {
-    return AuthStatus::StorageCorrupt;
-  }
-  return AuthStatus::Success;
+  AuthVerifier password {};
+  auto result = entropy_.Fill(password.salt, sizeof(password.salt));
+  if (result) result = DeriveVerifier(newPassword, length, password.salt, password.verifier,
+                                       policyResult.Value().pbkdf2Iterations);
+  if (result) result = vault_.WriteVerifier(target, password.salt, password.verifier);
+  SecureWipe(&password, sizeof(password));
+  if (!result) return reject(AuthFailure(result.Error()));
+  const auto code = user ? HbEventCode::AuthUserPasswordChanged : HbEventCode::AuthAdminPasswordChanged;
+  return AuthResult(RecordEvent(code, AuthRole::SecurityAdmin, true, 0));
 }
 
 AuthStatus AuthCore::ChangePasswordInteractive(AuthRole target) noexcept
@@ -87,8 +83,8 @@ AuthStatus AuthCore::ChangePasswordInteractive(AuthRole target) noexcept
   AuthInput password;
   std::size_t length = 0;
   AuthStatus status = ReadCredential(target, password.bytes, sizeof(password.bytes), length);
-  if (status == AuthStatus::Success) {
-    status = ChangePassword(target, password.bytes, length);
+  if (status == AuthStatus::Success || status == AuthStatus::LengthViolation) {
+    status = ChangePassword(target, password.bytes, status == AuthStatus::Success ? length : 0);
   }
   return status;
 }
@@ -98,13 +94,10 @@ AuthStatus AuthCore::UnlockUser() noexcept
   if (!adminSession_) {
     return AuthStatus::AccessDenied;
   }
-  if (!vault_.WriteFailCount(AuthRole::User, 0)) {
-    return AuthStatus::StorageCorrupt;
+  if (auto count = vault_.WriteFailCount(AuthRole::User, 0); !count) {
+    return AuthFailure(count.Error());
   }
-  if (!RecordEvent(HbEventCode::AuthUserUnblocked, AuthRole::SecurityAdmin, true, 0)) {
-    return AuthStatus::StorageCorrupt;
-  }
-  return AuthStatus::Success;
+  return AuthResult(RecordEvent(HbEventCode::AuthUserUnblocked, AuthRole::SecurityAdmin, true, 0));
 }
 
 AuthStatus AuthCore::EndSession() noexcept
@@ -113,10 +106,7 @@ AuthStatus AuthCore::EndSession() noexcept
     return AuthStatus::AccessDenied;
   }
   adminSession_ = false;
-  if (!RecordEvent(HbEventCode::AuthAdminSessionEnded, AuthRole::SecurityAdmin, true, 0)) {
-    return AuthStatus::StorageCorrupt;
-  }
-  return AuthStatus::Success;
+  return AuthResult(RecordEvent(HbEventCode::AuthAdminSessionEnded, AuthRole::SecurityAdmin, true, 0));
 }
 
 } // namespace hb

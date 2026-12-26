@@ -22,7 +22,7 @@ constexpr UINT8 kPostInventory = 0x8B;
 void Halt(HbError error, const char* reason);
 
 /// Прочитать фактический инвентарь: PCI/PCIe через корневые мосты и
-/// накопители через BlockIo/DiskIo. false: источники недоступны.
-bool ReadActualInventory(HardwareInventory& inventory);
+/// накопители через BlockIo и PassThru либо DiskIo.
+HbError ReadActualInventory(HardwareInventory& inventory);
 
 } // namespace hb::m9

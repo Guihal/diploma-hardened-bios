@@ -1,0 +1,31 @@
+--- a/OvmfPkg/QemuFlashFvbServicesRuntimeDxe/QemuFlash.c
++++ b/OvmfPkg/QemuFlashFvbServicesRuntimeDxe/QemuFlash.c
+@@ -195,4 +195,5 @@
+   volatile UINT8  *Ptr;
+   UINTN           Loop;
++  BOOLEAN         ArrayMode;
+ 
+   //
+@@ -207,6 +208,22 @@
+   // Program flash
+   //
++  ArrayMode = FALSE;
+   Ptr = QemuFlashPtr (Lba, Offset);
+   for (Loop = 0; Loop < *NumBytes; Loop++) {
++    // FTW copies entire blocks including unused space in HbJournal.
++    // Only skip bytes verified equal in array mode (.ledger/firmware.md).
++    if (Buffer[Loop] == 0xFF) {
++      if (!ArrayMode) {
++        QemuFlashPtrWrite (Ptr, READ_ARRAY_CMD);
++        ArrayMode = TRUE;
++      }
++
++      if (*Ptr == 0xFF) {
++        Ptr++;
++        continue;
++      }
++    }
++
++    ArrayMode = FALSE;
+     QemuFlashPtrWrite (Ptr, WRITE_BYTE_CMD);
+     QemuFlashPtrWrite (Ptr, Buffer[Loop]);

@@ -49,17 +49,22 @@ inline void EncodePhase(std::uint32_t value, std::uint8_t (&out)[kKeyEnrollPhase
   out[3] = static_cast<std::uint8_t>((value >> 24) & 0xFF);
 }
 
-inline HbResult<void> RecordEvent(JournalProtocol* protocol, HbEventCode code, const JournalTime& time)
+inline HbResult<void> RecordEvent(JournalProtocol* protocol, const JournalEvent& event)
 {
   if (protocol == nullptr || protocol->Signature != kJournalProtocolSignature ||
       protocol->Journal == nullptr) {
     return HbResult<void>::Fail(HbError::TpmEventLogIncomplete);
   }
+  return protocol->Journal->Append(event);
+}
+
+inline HbResult<void> RecordEvent(JournalProtocol* protocol, HbEventCode code, const JournalTime& time)
+{
   JournalEvent event;
   event.code = static_cast<std::uint16_t>(code);
   event.time = time;
   event.timeValid = JournalTimeIsValid(time);
-  return protocol->Journal->Append(event);
+  return RecordEvent(protocol, event);
 }
 
 } // namespace hb::m11

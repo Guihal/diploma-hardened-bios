@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #pragma once
 #include "AuthDxeDependencies.hpp"
+#include <HbJournalManagement.hpp>
 
 namespace hb {
 
@@ -38,6 +39,11 @@ class M7AuthJournal final : public IAuthJournal {
     event.subject = AuthJournalSubject(role);
     event.time = ReadRtcTime();
     event.timeValid = JournalTimeIsValid(event.time);
+    if ((event.code & 0xFF00) == 0x0400) {
+      auto fields = AddManagementFields(event, "M3", result);
+      if (!fields) return fields;
+      return journal_.Append(event);
+    }
     const std::uint8_t rights = adminRights ? 1 : 0;
     HbResult<void> added = AddJournalField(event, JournalFieldTag::Result, &result, 1);
     if (added) {
@@ -59,26 +65,7 @@ class FvManifestSource final : public IAuthManifestSource {
  public:
   // SECFV остаётся в read-only pflash и не обязан публиковать FV2 в DXE.
   // Используем тот же единственный экземпляр и разбор, что M1 (.ledger/firmware.md).
-  bool Open()
-  {
-    const UINTN base = FixedPcdGet32(PcdOvmfFdBaseAddress);
-    const UINTN total = FixedPcdGet32(PcdOvmfFirmwareFdSize);
-    const UINTN offset = FixedPcdGet32(PcdHbSecFvOffset);
-    const UINTN size = FixedPcdGet32(PcdHbSecFvSize);
-    if (base == 0 || total > MAX_UINTN - base || offset >= total || size == 0 || size > total - offset) {
-      return false;
-    }
-    const auto location = LocateSecManifest(reinterpret_cast<const std::uint8_t*>(base + offset), size);
-    if (!location) {
-      return false;
-    }
-    const auto opened = ManifestReader::Open(location.Value().data, location.Value().size);
-    if (!opened) {
-      return false;
-    }
-    reader_ = opened.Value();
-    return true;
-  }
+  bool Open() { return OpenPlatformManifest(reader_); }
 
   HbResult<ReleaseSecretVerifier> ReleaseSecret() override
   {

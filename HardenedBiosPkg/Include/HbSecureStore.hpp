@@ -107,6 +107,9 @@ class SecureStore final : public ISecureStore {
   /// защищает lockoutAuth, сверяет все существующие записи.
   HbResult<void> Initialize();
 
+  /// До публикации протокола перенести данные выпуска с раздельными индексами.
+  HbResult<void> PrepareRoles();
+
   /// Создаёт NV-индекс идентификатора, если его нет. Идемпотентно.
   HbResult<void> Define(VaultId id) override;
 
@@ -135,6 +138,7 @@ class SecureStore final : public ISecureStore {
   HbResult<void> ProtectLockoutOnce();
 
   ITpmBackend& tpm_;
+  bool rolesPrepared_ = false;
   bool initialized_ = false;
   bool locked_ = false;
   bool writeBlocked_ = false;

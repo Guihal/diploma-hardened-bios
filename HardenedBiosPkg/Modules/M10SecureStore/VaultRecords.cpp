@@ -91,7 +91,7 @@ HbResult<VaultValue> SecureStore::ReadRaw(VaultId id) const
 HbResult<void> SecureStore::WriteRaw(VaultId id, const void* data, std::size_t size)
 {
   const std::size_t payloadSize = VaultPayloadSize(id);
-  if (payloadSize == 0 || size != payloadSize) {
+  if (!data || payloadSize == 0 || size != payloadSize) {
     return HbResult<void>::Fail(HbError::InvalidArgument);
   }
   HbResult<VaultValue> old = ReadRaw(id);
@@ -130,7 +130,8 @@ HbResult<void> SecureStore::WriteRaw(VaultId id, const void* data, std::size_t s
   }
 
   // Unknown: различить старое и новое состояние. Всё остальное блокирует запись.
-  if (check && check.Value().defined && check.Value().generation == generation) {
+  if (check && check.Value().defined && check.Value().generation == generation &&
+      EqualBytes(check.Value().data, static_cast<const std::uint8_t*>(data), size)) {
     return HbResult<void>::Ok();
   }
   if (check && (!check.Value().defined || check.Value().generation == old.Value().generation)) {

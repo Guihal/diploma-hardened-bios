@@ -48,6 +48,7 @@ class IJournalNv {
   virtual ~IJournalNv() = default;
   virtual HbResult<void> ReadRing(std::uint8_t* ring, std::size_t size) = 0;
   virtual HbResult<void> WriteRing(const std::uint8_t* ring, std::size_t size) = 0;
+  virtual HbResult<void> ArchiveRing() = 0;
   virtual HbResult<void> WriteExport(const std::uint8_t* ring, std::size_t size) = 0;
 };
 
@@ -81,6 +82,12 @@ class IJournal {
   virtual HbResult<void> Append(const JournalEvent& event) = 0;
   virtual HbResult<void> Verify() = 0;
   virtual HbResult<void> Export() = 0;
+  virtual HbResult<void> CheckMeasurementComplete() {
+    return HbResult<void>::Fail(HbError::TpmEventLogIncomplete);
+  }
+  virtual HbResult<void> StartNewEpoch(const JournalEvent&) {
+    return HbResult<void>::Fail(HbError::JournalCorrupt);
+  }
 };
 
 /// Протокол DXE: M7 отдаёт журнал другим модулям.
@@ -109,7 +116,9 @@ class JournalCore final : public IJournal {
   HbResult<void> Export() override;
 
   /// Проверить полноту TCG Event Log и Final Events перед закрытием TPM.
-  HbResult<void> CheckMeasurementComplete();
+  HbResult<void> CheckMeasurementComplete() override;
+  /// Только из сервисного маршрута M2 после проверки секрета выпуска.
+  HbResult<void> StartNewEpoch(const JournalEvent& event) override;
 
   JournalWindowState State() const { return state_; }
   const JournalSnapshot& Snapshot() const { return snapshot_; }
@@ -117,6 +126,7 @@ class JournalCore final : public IJournal {
   bool IsWriteBlocked() const { return writeBlocked_; }
 
  private:
+  HbResult<void> CommitEvent(const JournalEvent& event);
   HbResult<void> VerifyWindow(const JournalSnapshot& snapshot, bool useTpmLastSlot) const;
   bool NextSlotPresent(const JournalSnapshot& snapshot) const;
   bool RingHasAnySlot() const;

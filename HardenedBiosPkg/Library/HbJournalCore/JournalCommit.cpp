@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #include "JournalBytes.hpp"
+#include "HbEventCatalog.hpp"
 
 namespace hb {
 HbResult<void> JournalCore::CommitSnapshot(const JournalSnapshot& snapshot)
@@ -42,6 +43,36 @@ HbResult<void> JournalCore::Append(const JournalEvent& event)
     return current;
   }
 
+  return CommitEvent(event);
+}
+
+HbResult<void> JournalCore::StartNewEpoch(const JournalEvent& event)
+{
+  if (writeBlocked_ || verified_ ||
+      (state_ != JournalWindowState::Corrupt && state_ != JournalWindowState::TpmStateLost) ||
+      event.code != static_cast<std::uint16_t>(HbEventCode::SecurityJournalEpochStarted) ||
+      event.subject != JournalSubject::ReleaseSecret) {
+    return HbResult<void>::Fail(HbError::JournalCorrupt);
+  }
+  bool defined = false;
+  JournalSnapshot previous;
+  const auto readable = snapshotStore_.Read(defined, previous);
+  if (!readable) {
+    return readable;
+  }
+  const auto archived = nv_.ArchiveRing();
+  if (!archived) {
+    return archived;
+  }
+  // Никакого промежуточного пустого якоря. Снимок сразу содержит
+  // подтверждённую запись о разрыве истории (глава 2, §2.3.4).
+  InitializeJournalRing(ring_);
+  state_ = JournalWindowState::Uninitialized;
+  return CommitEvent(event);
+}
+
+HbResult<void> JournalCore::CommitEvent(const JournalEvent& event)
+{
   JournalSnapshot next = snapshot_;
   std::uint64_t seq = 0;
   if (state_ == JournalWindowState::Uninitialized) {

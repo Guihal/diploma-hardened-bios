@@ -24,8 +24,14 @@ enum class AuthStatus : std::uint32_t {
   IdleTimeout = 6,
   AccessDenied = 7,     // операция не разрешена текущим сеансом/состоянием
   ClockFailure = 8,
+  TpmUnavailable,
+  TpmAnchorMismatch,
+  TpmBankMismatch,
+  TpmEventLogIncomplete,
+  JournalCorrupt,
 };
 
+AuthStatus AuthFailure(HbError error);
 const char* AuthStatusName(AuthStatus status);
 
 /// Код HB-* для статуса или nullptr, если статус не имеет продуктового кода.
@@ -44,6 +50,11 @@ class IAuthManifestSource {
   virtual HbResult<PolicyConstants> Policy() = 0;
 };
 
+struct AuthVerifier {
+  std::uint8_t salt[kAuthSaltSize] = {};
+  std::uint8_t verifier[kAuthVerifierSize] = {};
+};
+
 /// NV-хранилище ролей и счётчиков (реализуется адаптером M10).
 class IAuthVault {
  public:
@@ -58,8 +69,10 @@ class IAuthVault {
                                       std::uint8_t (&verifier)[kAuthVerifierSize]) = 0;
   virtual HbResult<void> WriteVerifier(AuthRole role, const std::uint8_t (&salt)[kAuthSaltSize],
                                        const std::uint8_t (&verifier)[kAuthVerifierSize]) = 0;
-  /// Записать нулевую запись: роль становится не заданной.
-  virtual HbResult<void> ClearVerifier(AuthRole role) = 0;
+  virtual HbResult<void> ResetCounters() = 0;
+  virtual HbResult<bool> Ready() = 0;
+  /// Одна запись обеих ролей с нулевыми счётчиками. nullptr сбрасывает обе роли.
+  virtual HbResult<void> ReplaceRoles(const AuthVerifier (*pair)[2]) = 0;
 
   virtual HbResult<void> ReadFailCount(AuthRole role, std::uint32_t& count) = 0;
   virtual HbResult<void> WriteFailCount(AuthRole role, std::uint32_t count) = 0;
@@ -90,13 +103,8 @@ class IAuthCredentialIo {
                                 std::size_t& outLength) = 0;
   /// Оставшееся время задержки; возвращает true, если пользователь сменил роль.
   virtual bool ShowDelay(std::uint32_t remainingSeconds) = 0;
-  /// Режим приглашения: вход (а не задание пароля) и Lockdown (без смены
-  /// роли и без сброса). Реализация вправе не поддерживать навигацию.
-  virtual void SetPromptMode(bool login, bool lockdown)
-  {
-    (void)login;
-    (void)lockdown;
-  }
+  /// Вход с выбором роли и переходом в сервисное меню.
+  virtual void BeginLogin() {}
   /// Показать итог прошлой попытки в следующем приглашении.
   virtual void SetFeedback(AuthStatus status) { (void)status; }
   /// Роль текущего приглашения: в режиме входа консоль владеет переключением

@@ -64,20 +64,8 @@ M10SecureStoreEntry(
     return EFI_OUT_OF_RESOURCES;
   }
   auto* services = new (memory) StoreServices();
-  // Provisioning: все индексы хранилища обязаны существовать до Initialize:
-  // на чистом TPM индекс отсутствует, а читатели (M7 журнал, M3 аутентификация)
-  // обращаются к ним сразу после публикации протокола. Define идемпотентен.
-  for (std::size_t id = 0; id < kVaultIdCount; ++id) {
-    HbResult<void> defined = services->store.Define(VaultIdAt(id));
-    if (!defined) {
-      DEBUG((DEBUG_ERROR, "M10: Define %u failed code=%u\n", (UINT32)id,
-             (UINT32)defined.Error()));
-      services->~StoreServices();
-      FreePool(memory);
-      return EFI_DEVICE_ERROR;
-    }
-  }
   auto ready = services->store.Initialize();
+  if (ready) ready = services->store.PrepareRoles();
   EFI_STATUS status = EFI_SECURITY_VIOLATION;
   if (ready) {
     EFI_GUID guid = MakeProtocolGuid();

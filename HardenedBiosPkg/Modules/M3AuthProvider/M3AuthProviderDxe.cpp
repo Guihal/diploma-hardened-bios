@@ -9,7 +9,7 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-#include "AuthServices.hpp"
+#include "Interactive.hpp"
 #include <HbTcg.hpp>
 #ifdef HB_DIAG_BUILD
 #include "../../Test/DiagApps/AuthConsole/AuthConsole.hpp"
@@ -36,24 +36,50 @@ using namespace hb;
 
 namespace hb {
 
-/**
-  C-точка входа BDS-конвейера: один скрытый ввод за цикл, повтор по политике
-  M4. Возвращает TRUE только после успешной аутентификации; окончательный
-  отказ не возвращается (останов с продуктовым кодом, ОС не загружается).
-**/
+extern "C" BOOLEAN EFIAPI HbAuthorizeJournalRecovery(VOID* service)
+{
+  if (!service) return FALSE;
+  auto& services = *static_cast<AuthServices*>(service);
+  services.console.screen = Screen::Recovery;
+  return services.core.AuthorizeJournalRecovery() ? TRUE : FALSE;
+}
+
+static BOOLEAN Restart(Screen screen)
+{
+  const bool setup = screen == Screen::Setup;
+  const bool counters = screen == Screen::Counters;
+  display::Show({setup ? u"Настройка завершена" : counters ? u"Счётчики сброшены" : u"Пароли сброшены",
+                 u"Система перезапускается.", u"Защищённая загрузка", nullptr, false});
+  DEBUG((DEBUG_INFO, "M3-%a-OK\n", setup ? "SETUP" : counters ? "COUNTERS" : "RESET"));
+  gRT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, nullptr);
+  CpuDeadLoop();
+  return FALSE;
+}
+
+// Сервисная операция никогда не разрешает запуск. После выхода администратора
+// обычная загрузка возможна только через новый вход (.ledger/firmware.md).
 extern "C" BOOLEAN EFIAPI HbAuthBootLogin(VOID* service)
 {
-  if (service == nullptr) {
-    HbTcgHalt(HB_POST_AUTH_BOOT, "HB-AUTH-03", "no-service");
+  if (!service) return FALSE;
+  auto& services = *static_cast<AuthServices*>(service);
+  const auto ready = services.vault.Ready();
+  if (!ready) CheckAuthServices(AuthFailure(ready.Error()));
+  if (ready && !ready.Value()) {
+    if (Setup(services) == AuthStatus::Success) return Restart(Screen::Setup);
   }
-  const AuthStatus status = static_cast<IAuthService*>(service)->BootLogin();
-  if (status == AuthStatus::Success) {
-    // Маркер с ролью печатает BootLogin; здесь повтор не нужен.
-    return TRUE;
+  while (ready && ready.Value()) {
+    const auto outcome = SignIn(services);
+    if (outcome == Outcome::Reset) return Restart(services.console.screen);
+    if (outcome == Outcome::User) return TRUE;
+    if (outcome != Outcome::Admin) break;
+    const auto command = AdminSession(services);
+    if (command == AdminCommand::Boot) return TRUE;
+    if (command == AdminCommand::Error) break;
+    DEBUG((DEBUG_INFO, "M3-ADMIN-LOGOUT\n"));
   }
-  DEBUG((DEBUG_ERROR, "M3-BOOT-REFUSED code=%a status=%a\n",
-         BootLoginStatusCode(status), AuthStatusName(status)));
-  HbTcgHalt(HB_POST_AUTH_BOOT, BootLoginStatusCode(status), "login");
+  display::Show({u"Вход недоступен", u"HB-AUTH-03   Проверьте TPM и клавиатуру.",
+                 u"После проверки перезапустите систему.", nullptr, false});
+  HbTcgHalt(HB_POST_AUTH_BOOT, "HB-AUTH-03", "auth-service");
   return FALSE;
 }
 
@@ -88,7 +114,7 @@ EFI_STATUS TryStart(M3Context* context)
     return EFI_OUT_OF_RESOURCES;
   }
   auto* services = new (memory) AuthServices(*secureStore->Store, *journal->Journal);
-  if (!services->manifest.Open() || services->core.Initialize() != AuthStatus::Success) {
+  if (!services->manifest.Open() || CheckAuthServices(services->core.Initialize()) != AuthStatus::Success) {
     DEBUG((DEBUG_ERROR, "M3: manifest or vault initialization failed\n"));
     services->~AuthServices();
     FreePool(memory);

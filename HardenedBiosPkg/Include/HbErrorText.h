@@ -28,6 +28,9 @@ HbErrorTextByCode (
   const char  *code
   );
 
+// Уточнение для остановов с общим кодом и разными причинами.
+const char *HbHaltText (const char *code, const char *reason);
+
 #ifdef __cplusplus
 }
 #endif

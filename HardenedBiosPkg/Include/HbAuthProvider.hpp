@@ -67,6 +67,8 @@ class AuthCore final : public IAuthService {
   {
   }
 
+  bool AuthorizeJournalRecovery() noexcept;
+  AuthStatus ResetCountersInteractive() noexcept;
   AuthStatus Initialize() noexcept override;
   AuthStatus ReadCredential(AuthRole role, std::uint8_t* out, std::size_t max,
                             std::size_t& outLength) noexcept override;
@@ -90,6 +92,9 @@ class AuthCore final : public IAuthService {
   bool HasAdminSession() const noexcept override { return adminSession_; }
 
  private:
+  AuthStatus AuthorizeRelease(const std::uint8_t* secret, std::size_t length, const PolicyConstants& policy);
+  AuthStatus StorePasswords(const PolicyConstants& policy, const std::uint8_t* user, std::size_t userLength,
+                            const std::uint8_t* admin, std::size_t adminLength);
   AuthStatus BeforeInput(AuthRole role, std::uint32_t& failures);
   AuthStatus VerifyPrepared(AuthRole role, const std::uint8_t* credential,
                             std::size_t length, std::uint32_t failures);

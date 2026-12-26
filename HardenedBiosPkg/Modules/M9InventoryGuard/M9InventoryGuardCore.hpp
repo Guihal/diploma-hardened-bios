@@ -9,7 +9,7 @@
   - PCI/PCIe сравниваются как мультимножество по всей тройке
     {VendorID, DeviceID, ClassCode, RevisionID, SubsystemVID, SubsystemID};
   - накопители сравниваются по типу шины, PCI-идентичности контроллера и
-    DiskGUID заголовка GPT (LBA 1);
+    серийному номеру либо DiskGUID для virtio-blk;
   - летучие поля (номера шин, BAR, адреса) в инвентарь не входят;
   - пустой или неполный инвентарь манифеста не разрешает загрузку.
 
@@ -32,6 +32,12 @@ enum class InventoryAction : std::uint8_t {
   DenyDevice, ///< HB-HW-01: состав PCI/PCIe отличается от выпуска
   DenyDisk,   ///< HB-HW-02: идентификатор накопителя отличается от выпуска
 };
+
+/// Ответ Identify Device, Identify Controller или VPD Unit Serial Number.
+bool DecodeSerial(DiskBusKind kind, const std::uint8_t* response, std::size_t length, Guid& result);
+
+/// Устойчивый к порядку перечисления образ для PCR 6.
+bool CanonicalizeInventory(HardwareInventory& inventory);
 
 /// Сравнить инвентарь манифеста выпуска с фактическим.
 /// @param expected  инвентарь из манифеста выпуска;

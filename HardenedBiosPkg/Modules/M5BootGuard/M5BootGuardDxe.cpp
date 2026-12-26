@@ -30,6 +30,7 @@ extern "C" {
 }
 
 #include <HbJournalCore.hpp>
+#include <HbUkiLoad.hpp>
 #include <HbSecureStore.hpp>
 
 namespace hb::m5 {
@@ -43,19 +44,6 @@ EFI_STATUS EFIAPI BootUki(VOID);
 HB_BOOT_GUARD mBootGuard = {LockdownBootPaths, CheckBootMediaRoute, TakeOverBootRoute,
                             BootUki, nullptr};
 Context* mContext = nullptr;
-
-void DeleteLoadOptions(EFI_BOOT_MANAGER_LOAD_OPTION_TYPE type)
-{
-  UINTN count = 0;
-  EFI_BOOT_MANAGER_LOAD_OPTION* options = EfiBootManagerGetLoadOptions(&count, type);
-  if (options == nullptr) {
-    return;
-  }
-  for (UINTN i = 0; i < count; ++i) {
-    EfiBootManagerDeleteLoadOptionVariable(options[i].OptionNumber, type);
-  }
-  EfiBootManagerFreeLoadOptions(options, count);
-}
 
 EFI_GUID GuidFromBytes(const std::uint8_t (&bytes)[16])
 {
@@ -92,52 +80,93 @@ EFI_STATUS DeleteVariable(const char* name, const EFI_GUID* guid)
   return DeleteVariable16(name16, guid);
 }
 
-// Удаляет нумерованные переменные (OsRecovery####, Key####), которых нет в
-// EFI_BOOT_MANAGER_LOAD_OPTION_TYPE этой версии EDK II, по их *Order.
-EFI_STATUS DeleteOrderedVariables(const char* orderNameAscii, const char* prefixAscii)
+// Перебор по *Order пропускает отдельные Driver#### и Boot####.
+// SetVariable во время перечисления меняет курсор, поэтому удаляем
+// только после успешного GetNextVariableName по всему пространству.
+struct Option {
+  Option* next;
+  CHAR16 name[24];
+};
+
+bool IsBootOption(const CHAR16* name)
 {
-  CHAR16 orderName[32];
-  CHAR16 prefix[16];
-  if (!AsciiToUnicode(orderNameAscii, orderName, sizeof(orderName) / sizeof(orderName[0])) ||
-      !AsciiToUnicode(prefixAscii, prefix, sizeof(prefix) / sizeof(prefix[0]))) {
-    return EFI_INVALID_PARAMETER;
+  const auto length = StrLen(name);
+  if (length <= 4 || length >= 24) {
+    return false;
   }
-  UINTN size = 0;
-  EFI_STATUS status = gRT->GetVariable(orderName, &gEfiGlobalVariableGuid,
-                                      nullptr, &size, nullptr);
-  if (status == EFI_NOT_FOUND) {
-    return EFI_SUCCESS;
-  }
-  if (status != EFI_BUFFER_TOO_SMALL || size == 0 || (size % sizeof(UINT16)) != 0) {
-    return EFI_DEVICE_ERROR;
-  }
-  UINT16* order = static_cast<UINT16*>(AllocatePool(size));
-  if (order == nullptr) {
-    return EFI_OUT_OF_RESOURCES;
-  }
-  status = gRT->GetVariable(orderName, &gEfiGlobalVariableGuid, nullptr, &size, order);
-  if (!EFI_ERROR(status)) {
-    const std::size_t prefixLength = AsciiStrLen(prefixAscii);
-    CHAR16 name[24];
-    for (UINTN i = 0; i < size / sizeof(UINT16); ++i) {
-      CopyMem(name, prefix, prefixLength * sizeof(CHAR16));
-      for (int digit = 0; digit < 4; ++digit) {
-        const UINT16 value = static_cast<UINT16>((order[i] >> (4 * (3 - digit))) & 0xF);
-        name[prefixLength + digit] = static_cast<CHAR16>(value < 10 ? L'0' + value : L'A' + value - 10);
-      }
-      name[prefixLength + 4] = 0;
-      const EFI_STATUS deleted = DeleteVariable16(name, &gEfiGlobalVariableGuid);
-      if (EFI_ERROR(deleted)) {
-        status = deleted;
-        break;
-      }
+  for (UINTN i = length - 4; i < length; ++i) {
+    if (!(name[i] >= '0' && name[i] <= '9') && !(name[i] >= 'a' && name[i] <= 'f') &&
+        !(name[i] >= 'A' && name[i] <= 'F')) {
+      return false;
     }
   }
-  FreePool(order);
-  if (EFI_ERROR(status)) {
-    return status;
+  const CHAR16* prefixes[] = { (const CHAR16*)L"Boot", (const CHAR16*)L"Driver", (const CHAR16*)L"SysPrep",
+                               (const CHAR16*)L"Key", (const CHAR16*)L"OsRecovery", (const CHAR16*)L"PlatformRecovery" };
+  for (const auto* prefix : prefixes) {
+    if (StrLen(prefix) == length - 4 && !StrnCmp(name, prefix, length - 4)) {
+      return true;
+    }
   }
-  return DeleteVariable16(orderName, &gEfiGlobalVariableGuid);
+  return false;
+}
+
+EFI_STATUS ClearBootOptions()
+{
+  Option* options = nullptr;
+  EFI_GUID guid {};
+  UINTN capacity = 256;
+  auto* name = static_cast<CHAR16*>(AllocateZeroPool(capacity));
+  if (!name) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+  EFI_STATUS status;
+  for (;;) {
+    UINTN size = capacity;
+    status = gRT->GetNextVariableName(&size, name, &guid);
+    if (status == EFI_BUFFER_TOO_SMALL && size > capacity && size <= 65536) {
+      auto* resized = static_cast<CHAR16*>(ReallocatePool(capacity, size, name));
+      if (!resized) {
+        status = EFI_OUT_OF_RESOURCES;
+        break;
+      }
+      name = resized;
+      capacity = size;
+      continue;
+    }
+    if (EFI_ERROR(status)) {
+      break;
+    }
+    if (CompareGuid(&guid, &gEfiGlobalVariableGuid) && IsBootOption(name)) {
+      auto* item = static_cast<Option*>(AllocatePool(sizeof(Option)));
+      if (!item) {
+        status = EFI_OUT_OF_RESOURCES;
+        break;
+      }
+      item->next = options;
+      CopyMem(item->name, name, StrSize(name));
+      options = item;
+    }
+  }
+  FreePool(name);
+  if (status == EFI_NOT_FOUND) {
+    status = EFI_SUCCESS;
+  }
+  while (options) {
+    auto* item = options;
+    options = item->next;
+    if (!EFI_ERROR(status)) {
+      status = DeleteVariable16(item->name, &gEfiGlobalVariableGuid);
+    }
+    FreePool(item);
+  }
+  const char* order[] = {"BootOrder", "DriverOrder", "SysPrepOrder", "KeyOrder", "OsRecoveryOrder"};
+  for (const auto* variable : order) {
+    if (EFI_ERROR(status)) {
+      return status;
+    }
+    status = DeleteVariable(variable, &gEfiGlobalVariableGuid);
+  }
+  return status;
 }
 
 // --- Контракт HB_BOOT_GUARD ------------------------------------------------
@@ -150,17 +179,7 @@ EFI_STATUS EFIAPI LockdownBootPaths(VOID)
   if (EFI_ERROR(status)) {
     return status;
   }
-  constexpr EFI_BOOT_MANAGER_LOAD_OPTION_TYPE kLockedTypes[] = {
-    LoadOptionTypeDriver, LoadOptionTypeSysPrep, LoadOptionTypePlatformRecovery,
-  };
-  for (const EFI_BOOT_MANAGER_LOAD_OPTION_TYPE type : kLockedTypes) {
-    DeleteLoadOptions(type);
-  }
-  status = DeleteOrderedVariables("OsRecoveryOrder", "OsRecovery");
-  if (EFI_ERROR(status)) {
-    return status;
-  }
-  status = DeleteOrderedVariables("KeyOrder", "Key");
+  status = ClearBootOptions();
   if (EFI_ERROR(status)) {
     return status;
   }
@@ -191,31 +210,27 @@ EFI_STATUS EFIAPI CheckBootMediaRoute(VOID)
 
 EFI_STATUS EFIAPI TakeOverBootRoute(VOID)
 {
-  DeleteLoadOptions(LoadOptionTypeBoot);
-  DeleteLoadOptions(LoadOptionTypeDriver);
-  DeleteLoadOptions(LoadOptionTypeSysPrep);
-  DeleteLoadOptions(LoadOptionTypePlatformRecovery);
-  EFI_STATUS status = DeleteOrderedVariables("OsRecoveryOrder", "OsRecovery");
-  if (!EFI_ERROR(status)) {
-    status = DeleteOrderedVariables("KeyOrder", "Key");
-  }
+  const EFI_STATUS status = ClearBootOptions();
   if (EFI_ERROR(status)) {
-    return status;
+    Halt(kPostBootMedia, HbError::BootDeviceUnavailable, "load-options");
   }
-  status = DeleteVariable("BootOrder", &gEfiGlobalVariableGuid);
-  if (EFI_ERROR(status)) {
-    return status;
-  }
+  audit::Boot(HbEventCode::BootStageBdsOk);
   DEBUG((DEBUG_INFO, "M5: собственный маршрут BDS, перебор загрузочных опций отключён\n"));
   return EFI_SUCCESS;
 }
 
 // --- UKI -------------------------------------------------------------------
 
+[[noreturn]] void DenyUki(const char* reason)
+{
+  audit::Boot(HbEventCode::BootUkiDenied, HbError::BootUkiMissing);
+  Halt(kPostBootUki, HbError::BootUkiMissing, reason);
+}
+
 EFI_FILE_PROTOCOL* OpenUki(Context& context, CHAR16* path)
 {
   if (context.EspRoot == nullptr || !AsciiToUnicode(context.UkiPath, path, kMaxManifestPath)) {
-    Halt(kPostBootUki, HbError::BootUkiMissing, "no-esp");
+    DenyUki("no-esp");
   }
   // Манифест хранит канонический путь с прямыми слэшами, файловый протокол
   // FAT - только с обратными: '/' -> '\' на границе файловой системы.
@@ -227,7 +242,7 @@ EFI_FILE_PROTOCOL* OpenUki(Context& context, CHAR16* path)
   EFI_FILE_PROTOCOL* file = nullptr;
   if (EFI_ERROR(context.EspRoot->Open(context.EspRoot, &file, path, EFI_FILE_MODE_READ, 0)) ||
       file == nullptr) {
-    Halt(kPostBootUki, HbError::BootUkiMissing, "open");
+    DenyUki("open");
   }
   return file;
 }
@@ -237,17 +252,17 @@ UINTN UkiSize(EFI_FILE_PROTOCOL* file)
   UINTN size = 0;
   EFI_STATUS status = file->GetInfo(file, &gEfiFileInfoGuid, &size, nullptr);
   if (status != EFI_BUFFER_TOO_SMALL || size == 0) {
-    Halt(kPostBootUki, HbError::BootUkiMissing, "info-size");
+    DenyUki("info-size");
   }
   EFI_FILE_INFO* info = static_cast<EFI_FILE_INFO*>(AllocatePool(size));
   if (info == nullptr) {
-    Halt(kPostBootUki, HbError::BootUkiMissing, "info-alloc");
+    DenyUki("info-alloc");
   }
   status = file->GetInfo(file, &gEfiFileInfoGuid, &size, info);
-  const UINTN fileSize = info->FileSize;
+  const UINTN fileSize = EFI_ERROR(status) || size < SIZE_OF_EFI_FILE_INFO ? 0 : info->FileSize;
   FreePool(info);
   if (EFI_ERROR(status) || fileSize == 0 || fileSize > kMaxUkiSize) {
-    Halt(kPostBootUki, HbError::BootUkiMissing, "info");
+    DenyUki("info");
   }
   return fileSize;
 }
@@ -256,14 +271,14 @@ std::uint8_t* ReadUkiOnce(EFI_FILE_PROTOCOL* file, UINTN size)
 {
   std::uint8_t* buffer = static_cast<std::uint8_t*>(AllocatePool(size));
   if (buffer == nullptr) {
-    Halt(kPostBootUki, HbError::BootUkiMissing, "alloc");
+    DenyUki("alloc");
   }
   UINTN offset = 0;
   while (offset < size) {
     UINTN chunk = size - offset;
     if (EFI_ERROR(file->Read(file, &chunk, buffer + offset)) || chunk == 0) {
       FreePool(buffer);
-      Halt(kPostBootUki, HbError::BootUkiMissing, "read");
+      DenyUki("read");
     }
     offset += chunk;
   }
@@ -275,11 +290,8 @@ std::uint8_t* ReadUkiOnce(EFI_FILE_PROTOCOL* file, UINTN size)
 // основном журнале - предупреждение; сбой журнала или закрытия запрещает запуск.
 void SealBeforeStart()
 {
-  EFI_GUID journalGuid = GuidFromBytes(kJournalProtocolGuid.bytes);
-  JournalProtocol* journal = nullptr;
-  if (EFI_ERROR(gBS->LocateProtocol(&journalGuid, nullptr, (VOID**)&journal)) ||
-      journal == nullptr || journal->Signature != kJournalProtocolSignature ||
-      journal->Journal == nullptr) {
+  auto* journal = audit::Locate();
+  if (!journal) {
     Halt(kPostBootUki, HbError::JournalCorrupt, "no-journal");
   }
   EFI_GUID storeGuid = GuidFromBytes(kSecureStoreProtocolGuid.bytes);
@@ -290,11 +302,14 @@ void SealBeforeStart()
     Halt(kPostBootUki, HbError::TpmUnavailable, "no-store");
   }
 
-  const HbResult<void> exported = journal->Journal->Export();
+  if (!journal->CheckMeasurementComplete()) {
+    audit::Stop(HbError::TpmEventLogIncomplete);
+  }
+  const HbResult<void> exported = journal->Export();
   const bool exportSucceeded = static_cast<bool>(exported);
   bool journalVerified = true;
   if (!exportSucceeded) {
-    journalVerified = static_cast<bool>(journal->Journal->Verify());
+    journalVerified = static_cast<bool>(journal->Verify());
   }
   bool lockSucceeded = false;
   if (exportSucceeded || journalVerified) {
@@ -327,19 +342,31 @@ EFI_STATUS EFIAPI BootUki(VOID)
   file->Close(file);
 
   if (!context.ReadyToBootSignaled) {
-    EfiEventGroupSignal(&gEfiEventReadyToBootGuid);
+    if (EFI_ERROR(EfiEventGroupSignal(&gEfiEventReadyToBootGuid))) {
+      DenyUki("ready-to-boot");
+    }
     context.ReadyToBootSignaled = true;
   }
   EFI_DEVICE_PATH_PROTOCOL* filePath = FileDevicePath(context.EspHandle, path);
   if (filePath == nullptr) {
-    Halt(kPostBootUki, HbError::BootUkiMissing, "device-path");
+    DenyUki("device-path");
   }
   EFI_HANDLE image = nullptr;
+  UkiLoad load{buffer, size, filePath, false};
+  mBootGuard.Context = &load;
   EFI_STATUS status = gBS->LoadImage(FALSE, gImageHandle, filePath, buffer, size, &image);
+  mBootGuard.Context = nullptr;
   FreePool(filePath);
-  if (EFI_ERROR(status) || image == nullptr) {
-    Halt(kPostBootUki, HbError::BootUkiMissing, "load-image");
+  FreePool(buffer);
+  if (status == EFI_SECURITY_VIOLATION || status == EFI_ACCESS_DENIED ||
+      (!EFI_ERROR(status) && !load.verified)) {
+    audit::Boot(HbEventCode::BootUkiDenied, HbError::BootUkiDigestMismatch);
+    Halt(0x8A, HbError::BootUkiDigestMismatch, EFI_ERROR(status) ? "uki-signature" : "uki-unverified");
   }
+  if (EFI_ERROR(status) || image == nullptr) {
+    DenyUki("load-image");
+  }
+  audit::Boot(HbEventCode::BootUkiAllowed);
   SealBeforeStart();
   if (EFI_ERROR(gBS->StartImage(image, nullptr, nullptr))) {
     Halt(kPostBootUki, HbError::BootUkiMissing, "start-image");
@@ -358,11 +385,12 @@ extern "C" EFI_STATUS EFIAPI M5BootGuardEntry(EFI_HANDLE imageHandle, EFI_SYSTEM
   if (hb::m5::mContext == nullptr) {
     return EFI_OUT_OF_RESOURCES;
   }
-  hb::m5::mBootGuard.Context = hb::m5::mContext;
+
   // Ранняя блокировка: BdsDxe кеширует BootNext до BeforeConsole.
   const EFI_STATUS lockdown = hb::m5::LockdownBootPaths();
   if (EFI_ERROR(lockdown)) {
     DEBUG((DEBUG_ERROR, "M5: ранняя блокировка путей: %r\n", lockdown));
+    HbTcgHalt(0x88, "HB-BOOT-01", "lockdown");
   }
   EFI_GUID guid = HB_BOOT_GUARD_GUID;
   const EFI_STATUS status = gBS->InstallProtocolInterface(&imageHandle, &guid,

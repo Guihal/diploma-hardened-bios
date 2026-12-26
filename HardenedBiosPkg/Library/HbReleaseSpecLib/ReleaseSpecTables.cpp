@@ -113,6 +113,7 @@ bool ParseInventory(Reader& reader, HardwareInventory& inventory)
           }
           DiskId& disk = inventory.disks[inventory.diskCount];
           bool fields[6] = {};
+          bool serial = false;
           for (;;) {
             char name[32];
             if (!reader.String(name, sizeof(name)) || !reader.Consume(':')) {
@@ -131,7 +132,9 @@ bool ParseInventory(Reader& reader, HardwareInventory& inventory)
               fields[3] = parsed = reader.U16(disk.subsystemVendorId);
             } else if (std::strcmp(name, "subsystemDeviceId") == 0 && !fields[4]) {
               fields[4] = parsed = reader.U16(disk.subsystemDeviceId);
-            } else if (std::strcmp(name, "diskGuid") == 0 && !fields[5]) {
+            } else if (!fields[5] && (std::strcmp(name, "diskGuid") == 0 ||
+                                       std::strcmp(name, "serialHash") == 0)) {
+              serial = std::strcmp(name, "serialHash") == 0;
               fields[5] = parsed = reader.HexFixed(disk.diskGuid.bytes, sizeof(disk.diskGuid.bytes));
             }
             if (!parsed) {
@@ -153,6 +156,7 @@ bool ParseInventory(Reader& reader, HardwareInventory& inventory)
                 return false;
               }
             }
+            if (serial != (disk.busKind != DiskBusKind::Virtio)) return false;
             break;
           }
           ++inventory.diskCount;

@@ -4,9 +4,8 @@
   Обход тома повторяет разметку PiFirmwareVolume/PiFirmwareFile и порядок
   инструмента выпуска (tools/hb/check_profile.py ffs_files): файлы идут с
   выравниванием 8, размер FFS включает заголовок, свободный хвост стёрт (0xFF).
-  Карта выпуска (dxeRanges) содержит по записи на каждый FFS-файл: смещение,
-  длину и тройной дайджест. Заголовок тома, промежутки выравнивания и хвост
-  проверяются структурно отдельно от карты.
+  Карта выпуска непрерывна. Заголовок FV и непустой хвост имеют свои записи,
+  выравнивание входит в следующий заголовок или хвост (.ledger/firmware.md).
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -248,25 +247,50 @@ bool TripleEquals(const DigestTriple& left, const DigestTriple& right)
   return ConstTimeEqual(&left, &right, sizeof(DigestTriple));
 }
 
-} // namespace
-
-HbResult<void> VerifyDxeFvStructure(const DxeFvInput& input)
+bool Matches(const DxeFvInput& input, const RangeDigest& range)
 {
-  if (input.rangeCount > kMaxDxeRanges || (input.rangeCount != 0 && input.ranges == nullptr)) {
-    return HbResult<void>::Fail(HbError::DxeFvStructure);
+  DigestTriple actual {};
+  return DigestRange(input.fv + range.offset, static_cast<std::size_t>(range.length), actual) &&
+         TripleEquals(actual, range.digest);
+}
+
+// Границы выводим из тома. Сначала проверяем всю структуру, включая
+// дайджесты заголовков и заполнения, даже при изменении более раннего тела.
+struct VolumeMap {
+  const DxeFvInput& input;
+  std::size_t index = 0;
+  std::size_t start = 0;
+  bool bodies[kMaxDxeRanges] {};
+
+  bool Consume(std::size_t end, bool body = false)
+  {
+    if (index >= input.rangeCount || end <= start || end > input.fvSize) {
+      return false;
+    }
+    const auto& range = input.ranges[index];
+    if (range.offset != start || range.length != end - start || (!body && !Matches(input, range))) {
+      return false;
+    }
+    bodies[index++] = body;
+    start = end;
+    return true;
   }
+};
+
+HbResult<void> CheckStructure(VolumeMap& map)
+{
+  const auto& input = map.input;
   FvInfo fv {};
-  if (!ParseFvHeader(input, fv)) {
+  if (input.rangeCount > kMaxDxeRanges || input.ranges == nullptr ||
+      !ParseFvHeader(input, fv) || !map.Consume(fv.fileStart)) {
     return HbResult<void>::Fail(HbError::DxeFvStructure);
   }
 
   std::uint8_t guids[kMaxDxeRanges][16] {};
-  std::size_t index = 0;
+  std::size_t count = 0;
   std::size_t offset = fv.fileStart;
-
   for (;;) {
     FfsFile file {};
-    const std::size_t fileEnd = offset;
     const WalkStep step = NextFile(input.fv, fv.fvLength, fv.eraseByte, offset, file);
     if (step == WalkStep::End) {
       break;
@@ -274,49 +298,43 @@ HbResult<void> VerifyDxeFvStructure(const DxeFvInput& input)
     if (step == WalkStep::Error) {
       return HbResult<void>::Fail(HbError::DxeFvStructure);
     }
-    // Промежуток выравнивания между файлами содержит только padding.
-    if (file.offset != fileEnd ||
-        !IsPadding(input.fv + file.offset + file.size, offset - (file.offset + file.size))) {
+    const auto end = file.offset + file.size;
+    if (!IsPadding(input.fv + end, offset - end) ||
+        !map.Consume(file.offset + file.headerSize) ||
+        (file.size > file.headerSize && !map.Consume(end, true))) {
       return HbResult<void>::Fail(HbError::DxeFvStructure);
     }
-    if (index >= input.rangeCount) {
-      return HbResult<void>::Fail(HbError::DxeFvStructure);
-    }
-    const RangeDigest& range = input.ranges[index];
-    if (range.offset > fv.fvLength || range.length > fv.fvLength - range.offset) {
-      return HbResult<void>::Fail(HbError::DxeFvStructure);
-    }
-    if (range.offset != file.offset || range.length != file.size) {
-      return HbResult<void>::Fail(HbError::DxeFvStructure);
-    }
-    for (std::size_t i = 0; i < index; ++i) {
+    for (std::size_t i = 0; i < count; ++i) {
       if (GuidEquals(guids[i], file.guid)) {
         return HbResult<void>::Fail(HbError::DxeFvStructure);
       }
     }
-    std::memcpy(guids[index], file.guid, sizeof(file.guid));
-    ++index;
+    std::memcpy(guids[count++], file.guid, sizeof(file.guid));
   }
-
-  if (index != input.rangeCount) {
+  if (count == 0 || (map.start < fv.fvLength && !map.Consume(fv.fvLength)) ||
+      map.index != input.rangeCount) {
     return HbResult<void>::Fail(HbError::DxeFvStructure);
   }
   return HbResult<void>::Ok();
 }
 
+} // namespace
+
+HbResult<void> VerifyDxeFvStructure(const DxeFvInput& input)
+{
+  VolumeMap map {input};
+  return CheckStructure(map);
+}
+
 HbResult<void> VerifyDxeFv(const DxeFvInput& input)
 {
-  const HbResult<void> structure = VerifyDxeFvStructure(input);
+  VolumeMap map {input};
+  const auto structure = CheckStructure(map);
   if (!structure) {
     return structure;
   }
   for (std::size_t i = 0; i < input.rangeCount; ++i) {
-    const RangeDigest& range = input.ranges[i];
-    DigestTriple actual {};
-    if (!DigestRange(input.fv + range.offset, static_cast<std::size_t>(range.length), actual)) {
-      return HbResult<void>::Fail(HbError::DxeFileModified);
-    }
-    if (!TripleEquals(actual, range.digest)) {
+    if (map.bodies[i] && !Matches(input, input.ranges[i])) {
       return HbResult<void>::Fail(HbError::DxeFileModified);
     }
   }

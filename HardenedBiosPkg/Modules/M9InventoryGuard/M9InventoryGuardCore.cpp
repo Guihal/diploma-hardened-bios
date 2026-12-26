@@ -3,6 +3,8 @@
 
 #include <cstring>
 
+#include "HbCrypto.hpp"
+
 namespace hb::m9 {
 namespace {
 
@@ -134,6 +136,59 @@ bool SameDiskSet(const HardwareInventory& expected, const HardwareInventory& act
 }
 
 } // namespace
+
+// Глава 2, §2.3.3. Различие в любом байте серийного номера должно
+// обнаруживаться даже при полном клонировании GPT. В ABI 2 помещается
+// 128-битный отпечаток, исходный номер до хеширования не обрезается.
+bool DecodeSerial(DiskBusKind kind, const std::uint8_t* response, std::size_t length, Guid& result)
+{
+  if (!response) return false;
+  std::uint8_t ata[20];
+  const std::uint8_t* serial = nullptr;
+  std::size_t size = 0;
+  switch (kind) {
+    case DiskBusKind::Ata:
+      if (length != 512) return false;
+      // IDENTIFY DEVICE: слова 10..19, старший символ слова идёт первым.
+      size = sizeof(ata);
+      for (std::size_t i = 0; i < size; ++i) ata[i] = response[20 + (i ^ 1)];
+      serial = ata;
+      break;
+    case DiskBusKind::Nvme:
+      if (length != 4096) return false;
+      serial = response + 4; // Identify Controller: SN, байты 4..23.
+      size = 20;
+      break;
+    case DiskBusKind::Scsi:
+      if (length < 4 || response[1] != 0x80 || (response[0] >> 5) != 0) return false;
+      serial = response + 4;
+      size = (static_cast<std::size_t>(response[2]) << 8) | response[3];
+      if (size > length - 4) return false;
+      break;
+    default:
+      return false;
+  }
+  // Нормализация для выпуска: ASCII, удалить только правое заполнение.
+  while (size && (serial[size - 1] == ' ' || serial[size - 1] == 0)) --size;
+  if (!size) return false;
+  for (std::size_t i = 0; i < size; ++i) {
+    if (serial[i] < 0x20 || serial[i] > 0x7e) return false;
+  }
+  Sha256Digest digest {};
+  if (!Sha256(serial, size, digest.bytes)) return false;
+  std::memcpy(result.bytes, digest.bytes, sizeof(result.bytes));
+  return true;
+}
+
+bool CanonicalizeInventory(HardwareInventory& inventory)
+{
+  static_assert(sizeof(PciDeviceId) == 12 && sizeof(DiskId) == 28 &&
+                sizeof(HardwareInventory) == 616, "HBIV: manifest ABI 2, X64 LE");
+  if (inventory.pciCount > kMaxPciDevices || inventory.diskCount > kMaxDisks) return false;
+  Sort(inventory.pciDevices, inventory.pciCount, PciOrder);
+  Sort(inventory.disks, inventory.diskCount, DiskOrder);
+  return true;
+}
 
 InventoryAction CompareInventory(const HardwareInventory& expected,
                                  const HardwareInventory& actual)

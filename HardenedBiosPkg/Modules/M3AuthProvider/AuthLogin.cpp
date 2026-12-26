@@ -10,13 +10,16 @@ AuthStatus AuthCore::BeforeInput(AuthRole role, std::uint32_t& failures)
   if (!AuthRoleHasPassword(role)) {
     return AuthStatus::AccessDenied;
   }
-  if (!vault_.ReadFailCount(role, failures)) {
-    return AuthStatus::StorageCorrupt;
+  auto ready = vault_.Ready();
+  if (!ready) return AuthFailure(ready.Error());
+  if (!ready.Value()) return AuthStatus::NotProvisioned;
+  if (auto count = vault_.ReadFailCount(role, failures); !count) {
+    return AuthFailure(count.Error());
   }
   const auto decision = LockoutBeforeInput(role, failures);
   if (decision.action == LockoutAction::BlockUser) {
-    return RecordEvent(HbEventCode::AuthUserBlocked, role, false, 1)
-           ? AuthStatus::UserLockedOut : AuthStatus::StorageCorrupt;
+    // Сам переход записан при двенадцатом отказе. Ожидание ввода не создаёт событий.
+    return AuthStatus::UserLockedOut;
   }
   if (decision.action == LockoutAction::Delay) {
     return WaitDelay(decision.delaySeconds);
@@ -43,6 +46,8 @@ AuthStatus AuthCore::VerifyPrepared(AuthRole role, const std::uint8_t* credentia
     return AuthStatus::StorageCorrupt;
   }
   const PolicyConstants& policy = policyResult.Value();
+  const auto started = RecordEvent(HbEventCode::AuthLoginStarted, role, false, 0);
+  if (!started) return AuthFailure(started.Error());
 
   bool defined = false;
   std::uint8_t salt[kAuthSaltSize] = {};
@@ -51,7 +56,7 @@ AuthStatus AuthCore::VerifyPrepared(AuthRole role, const std::uint8_t* credentia
   if (!read) {
     SecureWipe(salt, sizeof(salt));
     SecureWipe(verifier, sizeof(verifier));
-    return AuthStatus::StorageCorrupt;
+    return AuthFailure(read.Error());
   }
   if (!defined) {
     SecureWipe(salt, sizeof(salt));
@@ -61,19 +66,18 @@ AuthStatus AuthCore::VerifyPrepared(AuthRole role, const std::uint8_t* credentia
 
   if (!PasswordLengthAllowed(policy, length)) {
     // Правило длины проверяется до резерва: попытка не расходуется (T-AUTH-7).
-    HbResult<void> logged = RecordEvent(HbEventCode::AuthLoginFailure, role,
-                                        role == AuthRole::SecurityAdmin, 1);
+    HbResult<void> logged = RecordEvent(HbEventCode::AuthLoginFailure, role, false, 1);
     SecureWipe(salt, sizeof(salt));
     SecureWipe(verifier, sizeof(verifier));
-    return logged ? AuthStatus::LengthViolation : AuthStatus::StorageCorrupt;
+    return AuthResult(logged, AuthStatus::LengthViolation);
   }
 
   // Резерв до сравнения: обрыв питания сохраняет увеличенный счётчик.
   const std::uint32_t reserved = LockoutReservedCount(failures);
-  if (!vault_.WriteFailCount(role, reserved)) {
+  if (auto count = vault_.WriteFailCount(role, reserved); !count) {
     SecureWipe(salt, sizeof(salt));
     SecureWipe(verifier, sizeof(verifier));
-    return AuthStatus::StorageCorrupt;
+    return AuthFailure(count.Error());
   }
 
   std::uint8_t computed[kAuthVerifierSize] = {};
@@ -83,29 +87,26 @@ AuthStatus AuthCore::VerifyPrepared(AuthRole role, const std::uint8_t* credentia
   SecureWipe(salt, sizeof(salt));
   SecureWipe(verifier, sizeof(verifier));
   if (!derived) {
-    return AuthStatus::StorageCorrupt;
+    return AuthFailure(derived.Error());
   }
 
   if (equal) {
-    if (!vault_.WriteFailCount(role, 0)) {
-      return AuthStatus::StorageCorrupt;
-    }
-    if (!RecordEvent(HbEventCode::AuthLoginSuccess, role, role == AuthRole::SecurityAdmin, 0)) {
-      return AuthStatus::StorageCorrupt;
-    }
+    auto count = vault_.WriteFailCount(role, 0);
+    if (!count) return AuthFailure(count.Error());
+    auto logged = RecordEvent(HbEventCode::AuthLoginSuccess, role, role == AuthRole::SecurityAdmin, 0);
+    if (!logged) return AuthFailure(logged.Error());
     if (role == AuthRole::SecurityAdmin) {
       adminSession_ = true;
     }
     return AuthStatus::Success;
   }
 
-  bool journalOk = RecordEvent(HbEventCode::AuthLoginFailure, role,
-                               role == AuthRole::SecurityAdmin, 1).IsOk();
+  auto logged = RecordEvent(HbEventCode::AuthLoginFailure, role, false, 1);
+  if (!logged) return AuthFailure(logged.Error());
   if (role == AuthRole::User && reserved >= policy.lockoutUserBlockCount) {
-    journalOk = RecordEvent(HbEventCode::AuthUserBlocked, role, false, 1).IsOk() && journalOk;
-    return journalOk ? AuthStatus::UserLockedOut : AuthStatus::StorageCorrupt;
+    return AuthResult(RecordEvent(HbEventCode::AuthUserBlocked, role, false, 1), AuthStatus::UserLockedOut);
   }
-  return journalOk ? AuthStatus::InvalidSecret : AuthStatus::StorageCorrupt;
+  return AuthStatus::InvalidSecret;
 }
 
 AuthStatus AuthCore::Login(AuthRole role) noexcept
@@ -118,7 +119,9 @@ AuthStatus AuthCore::Login(AuthRole role) noexcept
     return status;
   }
   status = ReadCredential(role, credential.bytes, sizeof(credential.bytes), length);
-  if (status == AuthStatus::Success) {
+  // При переполнении буфера отказ длины регистрируется без проверки усечённого пароля.
+  if (status == AuthStatus::LengthViolation) length = 0;
+  if (status == AuthStatus::Success || status == AuthStatus::LengthViolation) {
     status = VerifyPrepared(role, credential.bytes, length, failures);
   }
   return status;

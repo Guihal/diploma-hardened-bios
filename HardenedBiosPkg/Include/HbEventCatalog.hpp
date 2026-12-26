@@ -53,6 +53,7 @@ enum class HbEventCode : std::uint16_t {
   AuthReleaseSecretSuccess = 0x0106,
   AuthReleaseSecretFailure = 0x0107,
   AuthAdminSessionEnded = 0x0108,
+  AuthLoginStarted = 0x0109,
 
   // Доверенная загрузка (таблица 20).
   BootStageSecOk = 0x0201,
@@ -96,6 +97,12 @@ enum class HbEventCode : std::uint16_t {
   // Журнал.
   JournalRecovered = 0x0701,
   JournalCorrupt = 0x0702,
+
+  // 0105 оставлен для чтения старых записей без целевой роли.
+  AuthUserPasswordChanged = 0x010A,
+  AuthAdminPasswordChanged = 0x010B,
+  AuthUserPasswordRejected = 0x010C,
+  AuthAdminPasswordRejected = 0x010D,
 };
 
 struct EventInfo {

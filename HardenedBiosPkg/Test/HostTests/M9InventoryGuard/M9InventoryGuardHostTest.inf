@@ -25,4 +25,5 @@
 [LibraryClasses]
   BaseLib
   DebugLib
+  HbCryptoLib
   UnitTestLib

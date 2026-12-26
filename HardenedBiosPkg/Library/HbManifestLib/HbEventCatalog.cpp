@@ -15,10 +15,11 @@ constexpr EventInfo kCatalog[] = {
   { HbEventCode::AuthLoginFailure, "Неуспешная попытка входа", GostEventTable::Authentication, EventSeverity::High },
   { HbEventCode::AuthUserBlocked, "Блокировка пользователя", GostEventTable::Authentication, EventSeverity::High },
   { HbEventCode::AuthUserUnblocked, "Разблокировка пользователя", GostEventTable::Authentication, EventSeverity::Low },
-  { HbEventCode::AuthPasswordChanged, "Смена пароля роли", GostEventTable::Authentication, EventSeverity::Low },
+  { HbEventCode::AuthPasswordChanged, "Смена пароля (роль не указана)", GostEventTable::Authentication, EventSeverity::Low },
   { HbEventCode::AuthReleaseSecretSuccess, "Операция по секрету выпуска", GostEventTable::Authentication, EventSeverity::Medium },
   { HbEventCode::AuthReleaseSecretFailure, "Неуспешная операция по секрету выпуска", GostEventTable::Authentication, EventSeverity::High },
   { HbEventCode::AuthAdminSessionEnded, "Завершение сеанса администратора", GostEventTable::Authentication, EventSeverity::Low },
+  { HbEventCode::AuthLoginStarted, "Начало попытки входа", GostEventTable::Authentication, EventSeverity::Low },
 
   // Доверенная загрузка (таблица 20).
   { HbEventCode::BootStageSecOk, "Пройден этап SEC", GostEventTable::TrustedBoot, EventSeverity::Low },
@@ -47,7 +48,7 @@ constexpr EventInfo kCatalog[] = {
   { HbEventCode::SecurityKeyEnrollStarted, "Начато зачисление ключей", GostEventTable::SecurityManagement, EventSeverity::Medium },
   { HbEventCode::SecurityKeyEnrollCompleted, "Зачисление ключей завершено", GostEventTable::SecurityManagement, EventSeverity::Medium },
   { HbEventCode::SecurityKeyEnrollFailed, "Ошибка зачисления ключей", GostEventTable::SecurityManagement, EventSeverity::Medium },
-  { HbEventCode::SecurityJournalEpochStarted, "Начата новая эпоха журнала", GostEventTable::SecurityManagement, EventSeverity::Medium },
+  { HbEventCode::SecurityJournalEpochStarted, "Разрыв истории журнала, начата новая эпоха", GostEventTable::SecurityManagement, EventSeverity::Medium },
 
   // TPM и измеряемая загрузка.
   { HbEventCode::TpmUnavailable, "TPM недоступен", GostEventTable::TrustedBoot, EventSeverity::Critical },
@@ -62,6 +63,15 @@ constexpr EventInfo kCatalog[] = {
   // Журнал.
   { HbEventCode::JournalRecovered, "Журнал восстановлен из TPM", GostEventTable::IntegrityControl, EventSeverity::Medium },
   { HbEventCode::JournalCorrupt, "Обнаружена порча журнала", GostEventTable::IntegrityControl, EventSeverity::Critical },
+
+  { HbEventCode::AuthUserPasswordChanged, "Смена пароля пользователя",
+    GostEventTable::Authentication, EventSeverity::Low },
+  { HbEventCode::AuthAdminPasswordChanged, "Смена пароля администратора",
+    GostEventTable::Authentication, EventSeverity::Low },
+  { HbEventCode::AuthUserPasswordRejected, "Отказ в смене пароля пользователя",
+    GostEventTable::Authentication, EventSeverity::High },
+  { HbEventCode::AuthAdminPasswordRejected, "Отказ в смене пароля администратора",
+    GostEventTable::Authentication, EventSeverity::High },
 };
 
 constexpr std::size_t kCatalogCount = sizeof(kCatalog) / sizeof(kCatalog[0]);

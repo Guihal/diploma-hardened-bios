@@ -24,9 +24,12 @@ extern "C" {
 #include <Library/SecurityManagementLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Protocol/FirmwareVolume2.h>
+#include <Protocol/HbBootGuard.h>
 }
 
 #include <HbCrypto.hpp>
+#include <HbJournalDxe.hpp>
+#include <HbUkiLoad.hpp>
 #include <HbDigestTriple.hpp>
 #include <HbErrors.hpp>
 #include <HbManifest.hpp>
@@ -58,10 +61,13 @@ bool IsFirmwareVolumeImage(const EFI_DEVICE_PATH_PROTOCOL* file)
 }
 
 /// Останов с продуктовым кодом HB-BOOT-02; возврата нет (CpuDeadLoop).
-void Halt(const char* reason)
+[[noreturn]] void Halt(const char* reason, bool pending = true)
 {
+  if (pending) {
+    audit::Boot(HbEventCode::BootUkiDenied, HbError::BootUkiDigestMismatch);
+  }
   HbTcgHalt(kPostImageGate, HbErrorCode(HbError::BootUkiDigestMismatch), reason);
-  CpuDeadLoop();
+  for (;;) { CpuDeadLoop(); }
 }
 
 } // namespace
@@ -92,6 +98,17 @@ EFI_STATUS EFIAPI VerifyImage(UINT32 AuthenticationStatus, const EFI_DEVICE_PATH
     return EFI_SUCCESS;
   }
 
+  EFI_GUID guid = HB_BOOT_GUARD_GUID;
+  HB_BOOT_GUARD* guard = nullptr;
+  if (EFI_ERROR(gBS->LocateProtocol(&guid, nullptr, reinterpret_cast<VOID**>(&guard))) ||
+      !guard || !guard->Context) {
+    Halt("external-image", false);
+  }
+  auto* load = static_cast<UkiLoad*>(guard->Context);
+  if (!load->Matches(FileBuffer, FileSize, File)) {
+    Halt("external-image");
+  }
+
   ManifestReader manifest;
   if (!hb::OpenPlatformManifest(manifest)) {
     Halt("manifest");
@@ -106,8 +123,10 @@ EFI_STATUS EFIAPI VerifyImage(UINT32 AuthenticationStatus, const EFI_DEVICE_PATH
     Halt("uki-unlisted");
   }
   if (action == GateAction::DenyUkiDigest) {
+    audit::Mismatch(HbEventCode::IntegrityUkiMismatch, manifest.UkiPath(), manifest.UkiDigest(), actual);
     Halt("uki-digest");
   }
+  load->verified = true;
   DEBUG((DEBUG_INFO, "M6: образ вне прошивки совпал с UKI манифеста (%u байт)\n", FileSize));
   return EFI_SUCCESS;
 }

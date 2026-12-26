@@ -73,4 +73,23 @@ ResetRequiresReleaseSecretAndKeepsJournal(IN UNIT_TEST_CONTEXT Context)
   return UNIT_TEST_PASSED;
 }
 
+UNIT_TEST_STATUS EFIAPI CounterResetPreservesPasswords(IN UNIT_TEST_CONTEXT context)
+{
+  (void)context;
+  Fixture f;
+  UT_ASSERT_TRUE(f.Provision() == AuthStatus::Success);
+  f.vault.counts[0] = f.vault.counts[1] = 12;
+  f.io.inputs = {{"bad", AuthStatus::Success}, {kReleaseSecret, AuthStatus::Success}};
+  UT_ASSERT_TRUE(f.core.ResetCountersInteractive() == AuthStatus::NotProvisioned);
+  UT_ASSERT_EQUAL(f.vault.counts[0], 12u);
+  UT_ASSERT_EQUAL(f.vault.counts[1], 12u);
+  UT_ASSERT_TRUE(f.core.ResetCountersInteractive() == AuthStatus::Success);
+  UT_ASSERT_EQUAL(f.vault.counts[0], 0u);
+  UT_ASSERT_EQUAL(f.vault.counts[1], 0u);
+  UT_ASSERT_EQUAL(f.journal.Count(HbEventCode::SecurityCountersReset), 1);
+  UT_ASSERT_TRUE(f.Login(AuthRole::User, kUserPassword) == AuthStatus::Success);
+  UT_ASSERT_TRUE(f.Login(AuthRole::SecurityAdmin, kAdminPassword) == AuthStatus::Success);
+  return UNIT_TEST_PASSED;
+}
+
 } // namespace

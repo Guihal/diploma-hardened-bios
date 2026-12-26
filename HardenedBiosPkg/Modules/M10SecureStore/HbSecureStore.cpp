@@ -8,7 +8,7 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-#include "VaultBytes.hpp"
+#include "VaultRoles.hpp"
 namespace hb {
 namespace {
 // TPM HASH_ALG_SHA256 (MdePkg/Include/IndustryStandard/Tpm20.h). Единственный
@@ -84,6 +84,18 @@ HbResult<VaultValue> SecureStore::Read(VaultId id)
   if (!initialized_ || locked_ || writeBlocked_) {
     return HbResult<VaultValue>::Fail(HbError::TpmUnavailable);
   }
+  if (rolesPrepared_ && RoleOffset(id) < kRolesSize) {
+    auto roles = ReadRaw(VaultId::AuthRoles);
+    if (!roles) return HbResult<VaultValue>::Fail(roles.Error());
+    if (!roles.Value().defined || !ValidRoles(roles.Value().data))
+      return HbResult<VaultValue>::Fail(HbError::AuthStorageCorrupt);
+    VaultValue field;
+    field.defined = roles.Value().data[kRolesReady] != 0;
+    field.generation = roles.Value().generation;
+    field.size = VaultPayloadSize(id);
+    CopyBytes(field.data, roles.Value().data + RoleOffset(id), field.size);
+    return HbResult<VaultValue>::Ok(field);
+  }
   return ReadRaw(id);
 }
 
@@ -95,6 +107,18 @@ HbResult<void> SecureStore::Write(VaultId id, const void* data, std::size_t size
   if (!initialized_ || locked_ || writeBlocked_) {
     return HbResult<void>::Fail(HbError::TpmUnavailable);
   }
+  if (rolesPrepared_ && RoleOffset(id) < kRolesSize) {
+    auto roles = ReadRaw(VaultId::AuthRoles);
+    if (!roles) return HbResult<void>::Fail(roles.Error());
+    if (!data || size != VaultPayloadSize(id) || !roles.Value().defined ||
+        roles.Value().data[kRolesReady] != kRolesOperating || !ValidRoles(roles.Value().data))
+      return HbResult<void>::Fail(HbError::AuthStorageCorrupt);
+    CopyBytes(roles.Value().data + RoleOffset(id), static_cast<const std::uint8_t*>(data), size);
+    return Write(VaultId::AuthRoles, roles.Value().data, kRolesSize);
+  }
+  if (id == VaultId::AuthRoles && (!data || size != kRolesSize ||
+      !ValidRoles(static_cast<const std::uint8_t*>(data))))
+    return HbResult<void>::Fail(HbError::AuthStorageCorrupt);
   return WriteRaw(id, data, size);
 }
 

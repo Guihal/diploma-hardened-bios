@@ -31,6 +31,11 @@ BootLoginDecision DecideBootLogin(AuthStatus status)
       return BootLoginDecision::Retry;
     case AuthStatus::UserLockedOut:
     case AuthStatus::NotProvisioned:
+    case AuthStatus::TpmUnavailable:
+    case AuthStatus::TpmAnchorMismatch:
+    case AuthStatus::TpmBankMismatch:
+    case AuthStatus::TpmEventLogIncomplete:
+    case AuthStatus::JournalCorrupt:
     case AuthStatus::StorageCorrupt:
     case AuthStatus::ClockFailure:
     case AuthStatus::AccessDenied:
@@ -50,9 +55,7 @@ const char* BootLoginStatusCode(AuthStatus status)
 
 AuthStatus AuthCore::BootLogin() noexcept
 {
-  // Вход, а не задание пароля. Под Lockdown F9 (сброс) запрещён, но Tab
-  // переключает роль user<->admin: у каждой роли свой счётчик и задержка.
-  io_.SetPromptMode(true, true);
+  io_.BeginLogin();
   for (;;) {
     const AuthRole role = io_.LoginRole(AuthRole::User);
     const AuthStatus status = Login(role);

@@ -101,9 +101,9 @@ static_assert(sizeof(SecureBootKeys) == kSecureBootKeyCount * sizeof(KeyBlob));
 static_assert(sizeof(ReleaseSecretVerifier) == 48);
 static_assert(sizeof(PolicyConstants) == 12 * 4);
 static_assert(sizeof(ManifestHeader) == 112);
-static_assert(sizeof(ManifestBody) == 43008);
+static_assert(sizeof(ManifestBody) == 61440);
 static_assert(sizeof(Manifest) == sizeof(ManifestHeader) + sizeof(ManifestBody));
-static_assert(sizeof(Manifest) == 43120);
+static_assert(sizeof(Manifest) == 61552);
 static_assert(alignof(Manifest) == 8);
 
 } // namespace hb

@@ -100,6 +100,14 @@ UNIT_TEST_STATUS EFIAPI CompletionRequiresFullPolicy(UNIT_TEST_CONTEXT)
   UT_ASSERT_EQUAL(repeat.Value(), hb::PolicyAction::Operating);
   fixture.input.enrollPhase = hb::KeyEnrollPhase::Absent;
   UT_ASSERT_EQUAL(PolicyError(fixture.input), hb::HbError::NvramSecureBootDisabled);
+  const auto service = hb::VerifySecureBootPolicy(fixture.input, true);
+  UT_ASSERT_TRUE(service.IsOk());
+  UT_ASSERT_EQUAL(service.Value(), hb::PolicyAction::RecoverEnrollment);
+  fixture.input.roleVerifiersDefined = true;
+  UT_ASSERT_FALSE(hb::VerifySecureBootPolicy(fixture.input, true).IsOk());
+  fixture.input.roleVerifiersDefined = false;
+  fixture.storage[4][0] ^= 1;
+  UT_ASSERT_FALSE(hb::VerifySecureBootPolicy(fixture.input, true).IsOk());
   return UNIT_TEST_PASSED;
 }
 

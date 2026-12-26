@@ -13,6 +13,7 @@
 
 [Sources]
   M7JournalDxe.cpp
+  ../../Library/HbSecManifestCheck/SecManifest.cpp
   ../../Library/HbJournalCore/HbJournalFormat.cpp
   ../../Library/HbJournalCore/HbJournalCore.cpp
   ../../Library/HbJournalCore/JournalCommit.cpp
@@ -22,9 +23,12 @@
 
 [Packages]
   MdePkg/MdePkg.dec
+  OvmfPkg/OvmfPkg.dec
   HardenedBiosPkg/HardenedBiosPkg.dec
 
 [LibraryClasses]
+  HbManifestLib
+  PcdLib
   BaseLib
   BaseMemoryLib
   DebugLib
@@ -46,6 +50,12 @@
 
 [Guids]
   gEfiEventReadyToBootGuid         ## CONSUMES
+
+[FixedPcd]
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfFdBaseAddress
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfFirmwareFdSize
+  gHbTokenSpaceGuid.PcdHbSecFvOffset
+  gHbTokenSpaceGuid.PcdHbSecFvSize
 
 [Pcd]
   gHbTokenSpaceGuid.PcdM7SecureStoreDepex

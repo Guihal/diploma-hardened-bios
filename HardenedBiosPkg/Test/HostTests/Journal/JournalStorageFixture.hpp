@@ -68,6 +68,17 @@ class FakeNv final : public IJournalNv {
     return HbResult<void>::Ok();
   }
 
+  bool archiveFailure = false;
+  std::uint8_t archive[kJournalRingSize] = {};
+  HbResult<void> ArchiveRing() override
+  {
+    if (archiveFailure) {
+      return HbResult<void>::Fail(HbError::JournalCorrupt);
+    }
+    CopyJournalBytes(archive, ring, sizeof(ring));
+    return HbResult<void>::Ok();
+  }
+
   HbResult<void> WriteExport(const std::uint8_t* data, std::size_t size) override
   {
     if (size != sizeof(exported)) {

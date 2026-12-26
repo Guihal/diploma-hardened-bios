@@ -89,8 +89,8 @@ struct Volume {
   std::vector<hb::RangeDigest> ranges;
 };
 
-/// Собрать том и карту выпуска тем же правилом, что tools/hb/check_profile.py:
-/// запись на каждый FFS-файл, смещение с выравниванием 8, длина с заголовком.
+/// Собрать том и карту выпуска тем же правилом, что tools/hb/release.py:
+/// выравнивание включается в следующий заголовок или остаток.
 inline Volume MakeVolume(std::size_t size, const std::vector<FileSpec>& files)
 {
   Volume volume;
@@ -109,8 +109,17 @@ inline Volume MakeVolume(std::size_t size, const std::vector<FileSpec>& files)
   }
   WriteU16(fv, 50, static_cast<std::uint16_t>(0u - sum));
 
-  std::size_t offset = kFvHeaderSize;
+  auto append = [&](std::size_t start, std::size_t end) {
+    hb::RangeDigest range {};
+    range.offset = start;
+    range.length = end - start;
+    range.digest = Triple(fv.data() + start, end - start);
+    volume.ranges.push_back(range);
+  };
+  std::size_t offset = Align8(kFvHeaderSize);
+  append(0, offset);
   for (const FileSpec& file : files) {
+    const auto previous = offset;
     offset = Align8(offset);
     std::memcpy(fv.data() + offset, file.guid, sizeof(file.guid));
     fv[offset + 18] = file.type;
@@ -126,14 +135,15 @@ inline Volume MakeVolume(std::size_t size, const std::vector<FileSpec>& files)
       headerSum = static_cast<std::uint8_t>(headerSum + fv[offset + i]);
     }
     fv[offset + 16] = static_cast<std::uint8_t>(fv[offset + 23] + fv[offset + 17] - headerSum);
-    std::memcpy(fv.data() + offset + kFfsHeaderSize, file.data.data(), file.data.size());
-    hb::RangeDigest range {};
-    range.offset = offset;
-    range.length = kFfsHeaderSize + file.data.size();
-    range.digest = Triple(fv.data() + offset, static_cast<std::size_t>(range.length));
-    volume.ranges.push_back(range);
-    offset += static_cast<std::size_t>(range.length);
+    offset += kFfsHeaderSize;
+    append(previous, offset);
+    if (!file.data.empty()) {
+      std::memcpy(fv.data() + offset, file.data.data(), file.data.size());
+      append(offset, offset + file.data.size());
+      offset += file.data.size();
+    }
   }
+  if (offset < size) append(offset, size);
   return volume;
 }
 

@@ -203,6 +203,8 @@ HbError VerifyEspContents(EFI_FILE_PROTOCOL* root, const ManifestReader& manifes
           if (bootguard::EspPathEquals(expected[j].path, walk->records[i].path)) {
             found = true;
             if (!bootguard::DigestMatches(expected[j].digest, walk->records[i].digest)) {
+              audit::Mismatch(HbEventCode::IntegrityEspMismatch, expected[j].path,
+                              expected[j].digest, walk->records[i].digest);
               error = HbError::BootEspMismatch;
             }
             break;

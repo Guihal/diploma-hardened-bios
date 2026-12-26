@@ -28,6 +28,7 @@ extern "C" {
 #include <HbErrors.hpp>
 #include <HbManifest.hpp>
 #include <HbTcg.hpp>
+#include <HbJournalDxe.hpp>
 
 namespace hb::m5 {
 
@@ -64,9 +65,7 @@ HbError HashTriple(const void* data, std::size_t size, DigestTriple& digest);
 HbError VerifyEspContents(EFI_FILE_PROTOCOL* root, const ManifestReader& manifest,
                           const char* ukiPath);
 
-/// Проверка носителя и ESP. Возвращает EFI_SUCCESS, когда проверка пройдена
-/// или носителя ещё нет (тогда Context пуст, а путь UKI откажет позже);
-/// при несовпадении останавливает загрузку.
+/// Носитель и ESP обязательны до аутентификации.
 EFI_STATUS CheckBootMedia(Context& context);
 
 } // namespace hb::m5

@@ -16,9 +16,9 @@ STATIC UNIT_TEST_STATUS EFIAPI FullDxeMap(IN UNIT_TEST_CONTEXT Context)
   UT_ASSERT_TRUE(Serialize(manifest, bytes));
   auto reader = ManifestReader::Open(bytes, sizeof(bytes));
   UT_ASSERT_TRUE(reader.IsOk());
-  UT_ASSERT_EQUAL(reader.Value().DxeRangeCount(), 128u);
-  UT_ASSERT_EQUAL(reader.Value().DxeRange(127).offset, 127u * 0x1000);
-  manifest.header.abiVersion = 1;
+  UT_ASSERT_EQUAL(reader.Value().DxeRangeCount(), 256u);
+  UT_ASSERT_EQUAL(reader.Value().DxeRange(255).offset, 255u * 0x1000);
+  manifest.header.abiVersion = 2;
   UT_ASSERT_EQUAL(Code(ValidateManifest(manifest)), Code(HbError::ManifestUnsupportedVersion));
   return UNIT_TEST_PASSED;
 }

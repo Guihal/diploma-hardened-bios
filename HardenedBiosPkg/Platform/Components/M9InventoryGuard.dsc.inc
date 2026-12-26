@@ -14,6 +14,7 @@
 !if $(HB_DIAG_BUILD) == FALSE
   HardenedBiosPkg/Modules/M9InventoryGuard/M9InventoryGuard.inf {
     <LibraryClasses>
+      HbCryptoLib|HardenedBiosPkg/Library/HbCryptoLib/HbCryptoLib.inf
       HbManifestLib|HardenedBiosPkg/Library/HbManifestLib/HbManifestLib.inf
       IntrinsicLib|CryptoPkg/Library/IntrinsicLib/IntrinsicLib.inf
   }

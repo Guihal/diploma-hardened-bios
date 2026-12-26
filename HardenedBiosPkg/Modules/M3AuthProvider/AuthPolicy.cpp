@@ -3,6 +3,19 @@
 
 namespace hb {
 
+// Не смешивать отказы M7/M10 с повреждением верификатора (.ledger/firmware.md).
+AuthStatus AuthFailure(HbError error)
+{
+  switch (error) {
+    case HbError::TpmUnavailable: return AuthStatus::TpmUnavailable;
+    case HbError::TpmAnchorMismatch: return AuthStatus::TpmAnchorMismatch;
+    case HbError::TpmBankMismatch: return AuthStatus::TpmBankMismatch;
+    case HbError::TpmEventLogIncomplete: return AuthStatus::TpmEventLogIncomplete;
+    case HbError::JournalCorrupt: return AuthStatus::JournalCorrupt;
+    default: return AuthStatus::StorageCorrupt;
+  }
+}
+
 const char* AuthStatusName(AuthStatus status)
 {
   switch (status) {
@@ -15,7 +28,10 @@ const char* AuthStatusName(AuthStatus status)
     case AuthStatus::IdleTimeout: return "idle-timeout";
     case AuthStatus::AccessDenied: return "access-denied";
     case AuthStatus::ClockFailure: return "clock-failure";
-    default: return "unknown";
+    default: {
+      const auto* code = AuthStatusCode(status);
+      return code ? code : "unknown";
+    }
   }
 }
 
@@ -26,6 +42,11 @@ const char* AuthStatusCode(AuthStatus status)
     case AuthStatus::NotProvisioned: return "HB-AUTH-02";
     case AuthStatus::StorageCorrupt: return "HB-AUTH-03";
     case AuthStatus::UserLockedOut: return "HB-AUTH-04";
+    case AuthStatus::TpmUnavailable: return "HB-TPM-01";
+    case AuthStatus::TpmAnchorMismatch: return "HB-TPM-02";
+    case AuthStatus::TpmBankMismatch: return "HB-TPM-03";
+    case AuthStatus::TpmEventLogIncomplete: return "HB-TPM-04";
+    case AuthStatus::JournalCorrupt: return "HB-JRN-01";
     default: return nullptr;
   }
 }

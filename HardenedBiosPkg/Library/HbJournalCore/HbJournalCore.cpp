@@ -87,6 +87,10 @@ HbResult<void> JournalCore::Verify()
   // Последний слот подтверждается только снимком TPM. Остальные живые записи
   // обязаны совпасть, иначе это не восстановление, а доверие к NVRAM.
   if (VerifyWindow(snapshot_, true)) {
+    // Обрыв между фиксацией новой эпохи и заменой прежнего кольца.
+    if (snapshot_.seq == 0) {
+      InitializeJournalRing(ring_);
+    }
     CopyJournalBytes(ring_ + kJournalRingHeaderSize +
                 static_cast<std::size_t>(snapshot_.seq % kJournalSlotCount) * kJournalSlotSize,
               snapshot_.lastSlot, kJournalSlotSize);

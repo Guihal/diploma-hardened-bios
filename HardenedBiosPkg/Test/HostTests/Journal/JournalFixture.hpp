@@ -9,7 +9,7 @@ class FakeEntropy final : public IJournalEntropy {
   {
     ++calls;
     for (std::size_t i = 0; i < kJournalEpochSize; ++i) {
-      epoch[i] = static_cast<std::uint8_t>(0xE0 + i);
+      epoch[i] = static_cast<std::uint8_t>(0xE0 + i + calls - 1);
     }
     return HbResult<void>::Ok();
   }

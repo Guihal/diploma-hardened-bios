@@ -10,6 +10,8 @@ struct Prompt {
   const char16_t* hint;
   const char16_t* notice = nullptr;
   bool input = true;
+  const char16_t* line2 = nullptr;
+  const char16_t* line3 = nullptr;
 };
 
 inline bool Show(const Prompt& prompt)
@@ -28,6 +30,8 @@ inline bool Show(const Prompt& prompt)
   c.Text(c.width - margin - 47, top, u"БСВВ", muted);
   c.Text(x, y, prompt.title, ink, true);
   c.Text(x, y + 74, prompt.action, muted);
+  if (prompt.line2) c.Text(x, y + 108, prompt.line2, muted);
+  if (prompt.line3) c.Text(x, y + 142, prompt.line3, muted);
   if (prompt.input) {
     c.Rect(x, y + 127, 2, 24, focus);
     c.Rect(x, y + 164, c.width - 2 * x, 2, focus);
@@ -42,7 +46,7 @@ inline bool Show(const Prompt& prompt)
 inline const char16_t* Feedback(AuthStatus status)
 {
   switch (status) {
-    case AuthStatus::UserLockedOut: return u"HB-AUTH-04   Для разблокировки войдите как администратор.";
+    case AuthStatus::UserLockedOut: return u"HB-AUTH-04   Пользователь заблокирован.";
     case AuthStatus::IdleTimeout: return u"Время ожидания истекло. Повторите ввод.";
     case AuthStatus::InvalidSecret: return u"Неверный пароль. Повторите ввод.";
     case AuthStatus::LengthViolation: return u"Допустимая длина пароля — от 15 до 64 символов.";
@@ -54,10 +58,10 @@ inline const char16_t* Feedback(AuthStatus status)
 inline Prompt LoginPrompt(AuthRole role, AuthStatus status)
 {
   if (role == AuthRole::ReleaseSecret)
-    return {u"Сброс паролей", u"Введите секрет выпуска. Журнал сохранится.",
-            u"Enter   Сбросить пароли       Esc   Отмена"};
+    return {u"Сброс паролей", u"Секрет выпуска для сброса паролей и счётчиков.",
+            u"Enter   Сброс     F8   Только счётчики     Esc   Отмена"};
   return {role == AuthRole::User ? u"Пользователь" : u"Администратор",
           u"Введите пароль. Символы скрыты.",
-          u"Enter   Войти        Tab   Сменить роль        F9   Сброс паролей", Feedback(status)};
+          u"Enter   Войти      Tab   Роль      F9   Сброс паролей", Feedback(status)};
 }
 } // namespace hb::display

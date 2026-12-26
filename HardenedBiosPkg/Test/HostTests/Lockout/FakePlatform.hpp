@@ -11,14 +11,18 @@ class FakeJournal final : public IAuthJournal {
     std::uint8_t result;
   };
   std::vector<Event> events;
-  bool failNext = false;
+  HbError failNext = HbError::None;
+  int skipEvents = 0;
 
   HbResult<void> Record(HbEventCode code, AuthRole role, bool adminRights,
                         std::uint8_t result) override
   {
-    if (failNext) {
-      failNext = false;
-      return HbResult<void>::Fail(HbError::JournalCorrupt);
+    if (skipEvents > 0) {
+      --skipEvents;
+    } else if (failNext != HbError::None) {
+      const auto error = failNext;
+      failNext = HbError::None;
+      return HbResult<void>::Fail(error);
     }
     events.push_back(Event { code, role, adminRights, result });
     return HbResult<void>::Ok();
@@ -59,15 +63,10 @@ class FakeIo final : public IAuthCredentialIo {
   int delaysAtPrompt = 0;
   bool cancelDelay = false;
   bool loginMode = false;
-  bool lockdownMode = false;
   AuthRole active = AuthRole::User;
   AuthStatus feedback = AuthStatus::Success;
 
-  void SetPromptMode(bool login, bool lockdown) override
-  {
-    loginMode = login;
-    lockdownMode = lockdown;
-  }
+  void BeginLogin() override { loginMode = true; }
 
   void SetFeedback(AuthStatus status) override { feedback = status; }
 
@@ -112,9 +111,11 @@ class FakeIo final : public IAuthCredentialIo {
 class FakeEntropy final : public IAuthEntropy {
  public:
   std::uint8_t next = 0x10;
+  bool unavailable = false;
 
   HbResult<void> Fill(std::uint8_t* data, std::size_t size) override
   {
+    if (unavailable) return HbResult<void>::Fail(HbError::TpmUnavailable);
     for (std::size_t i = 0; i < size; ++i) {
       data[i] = static_cast<std::uint8_t>(next++);
     }

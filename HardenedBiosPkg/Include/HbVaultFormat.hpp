@@ -16,7 +16,7 @@ inline constexpr std::size_t kRoleVerifierSize = kSaltSize + kVerifierSize;
 // --- Идентификаторы хранилища ----------------------------------------------
 //
 // Числа стабильны: они входят в формат NV-записи. Новый идентификатор
-// добавляется только с новой версией формата.
+// имеет собственный размер и не меняет формат старых записей.
 enum class VaultId : std::uint16_t {
   UserVerifier = 1,
   AdminVerifier = 2,
@@ -29,6 +29,7 @@ enum class VaultId : std::uint16_t {
   // (PPREAD/PPWRITE под platformAuth), чтобы обрыв питания между сменой
   // авторизации и маркером не оставил иерархию без единственного секрета.
   LockoutKey = 8,
+  AuthRoles = 9,
 #ifdef HB_DIAG_BUILD
   // Только в диагностической сборке: живой self-test стенда не трогает
   // рабочее состояние изделия. В выпуске идентификатора нет.
@@ -37,7 +38,7 @@ enum class VaultId : std::uint16_t {
 };
 
 /// Полный набор идентификаторов выпуска (без диагностического).
-inline constexpr std::size_t kVaultIdCount = 8;
+inline constexpr std::size_t kVaultIdCount = 9;
 
 /// Идентификатор по порядковому номеру набора выпуска; порядок стабилен.
 constexpr VaultId VaultIdAt(std::size_t index)
@@ -51,12 +52,28 @@ constexpr VaultId VaultIdAt(std::size_t index)
     case 5: return VaultId::KeyEnrollPhase;
     case 6: return VaultId::PlatformState;
     case 7: return VaultId::LockoutKey;
+    case 8: return VaultId::AuthRoles;
     default: return VaultId::PlatformState;
   }
 }
 
 // --- Размеры payload --------------------------------------------------------
 inline constexpr std::size_t kFailCountSize = 4;
+// Одна команда WRITEALL для двух пар salt+verifier, счётчиков и ready.
+inline constexpr std::uint8_t kRolesOperating = 1;
+inline constexpr std::uint8_t kRolesIncomplete = 2; // только перенос незавершённой старой настройки
+inline constexpr std::size_t kRolesReady = 2 * (kRoleVerifierSize + kFailCountSize);
+inline constexpr std::size_t kRolesSize = kRolesReady + 1;
+constexpr std::size_t RoleOffset(VaultId id)
+{
+  switch (id) {
+    case VaultId::UserVerifier: return 0;
+    case VaultId::AdminVerifier: return kRoleVerifierSize;
+    case VaultId::UserFailCount: return 2 * kRoleVerifierSize;
+    case VaultId::AdminFailCount: return 2 * kRoleVerifierSize + kFailCountSize;
+    default: return kRolesSize;
+  }
+}
 inline constexpr std::size_t kKeyEnrollPhaseSize = 4;
 inline constexpr std::size_t kPlatformStateSize = 8;
 inline constexpr std::size_t kLockoutKeySize = 32;
@@ -76,6 +93,8 @@ constexpr std::size_t VaultPayloadSize(VaultId id)
     case VaultId::UserFailCount:
     case VaultId::AdminFailCount:
       return kFailCountSize;
+    case VaultId::AuthRoles:
+      return kRolesSize;
     case VaultId::JournalSnapshot:
       return kJournalSnapshotSize;
     case VaultId::KeyEnrollPhase:

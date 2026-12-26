@@ -107,6 +107,9 @@ UefiTestMain(
               ResumesAfterLockoutChange, NULL, NULL, NULL);
   AddTestCase(Operations, "lock closes the store", "Lock", LockClosesStore, NULL, NULL, NULL);
 
+  AddTestCase(Operations, "single commit for both roles", "Atomic", RolesSurviveInterruptedWrite, NULL, NULL, NULL);
+  AddTestCase(Operations, "migrate both roles and counters", "Migrate", MigrateRoles, NULL, NULL, NULL);
+  AddTestCase(Operations, "incomplete legacy setup", "Interrupted", InterruptedLegacySetup, NULL, NULL, NULL);
   Status = RunAllTestSuites(Framework);
   FreeUnitTestFramework(Framework);
   return Status;

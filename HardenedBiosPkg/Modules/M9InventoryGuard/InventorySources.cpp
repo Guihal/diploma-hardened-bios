@@ -7,15 +7,20 @@
   конфигурационное пространство отвечает фантомом.
 
   Накопители: целые диски (не логические разделы) с BlockIo; идентификатор —
-  тип шины, PCI-идентичность контроллера и DiskGUID заголовка GPT (LBA 1)
-  через EFI_DISK_IO_PROTOCOL. Серийного номера у virtio-blk нет.
+  тип шины, PCI-идентичность контроллера и серийный номер из PassThru.
+  Только у virtio-blk вместо серийного номера используется DiskGUID GPT.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
 #include "M9InventoryGuardInternal.hpp"
+#include "M9InventoryGuardCore.hpp"
 
 extern "C" {
+#include <IndustryStandard/Atapi.h>
+#include <IndustryStandard/Nvme.h>
+#include <IndustryStandard/Scsi.h>
+#include <Library/MemoryAllocationLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
 #include <Library/DevicePathLib.h>
@@ -36,10 +41,7 @@ namespace {
 constexpr std::size_t kSectorSize = 512;
 constexpr std::uint64_t kGptHeaderLba = 1;
 constexpr std::size_t kGptDiskGuidOffset = 56;
-constexpr std::size_t kMaxSeenCoordinates = 64;
 
-/// Обход одного корневого моста: координаты (segment, bus, device, function)
-/// дедуплицируют шины, если несколько мостов отображают одно пространство.
 class PciScanner final {
  public:
   PciScanner(EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL* root, HardwareInventory& inventory)
@@ -47,23 +49,19 @@ class PciScanner final {
   {
   }
 
-  void ScanAllBuses()
+  bool ScanAllBuses()
   {
     for (std::uint32_t bus = 0; bus <= 0xFF; ++bus) {
       for (std::uint8_t device = 0; device < 32; ++device) {
-        ScanDevice(static_cast<std::uint8_t>(bus), device);
+        if (!ScanDevice(static_cast<std::uint8_t>(bus), device)) {
+          return false;
+        }
       }
     }
+    return true;
   }
 
  private:
-  struct Coordinate {
-    std::uint32_t segment;
-    std::uint8_t bus;
-    std::uint8_t device;
-    std::uint8_t function;
-  };
-
   bool Read32(std::uint8_t bus, std::uint8_t device, std::uint8_t function, std::uint8_t reg,
               std::uint32_t& value)
   {
@@ -78,34 +76,18 @@ class PciScanner final {
                                      EFI_PCI_ADDRESS(bus, device, function, reg), 1, &value));
   }
 
-  bool NewCoordinate(std::uint8_t bus, std::uint8_t device, std::uint8_t function)
+  bool AddFunction(std::uint8_t bus, std::uint8_t device, std::uint8_t function,
+                   std::uint32_t header0)
   {
-    for (std::size_t i = 0; i < seenCount_; ++i) {
-      if (seen_[i].segment == root_->SegmentNumber && seen_[i].bus == bus &&
-          seen_[i].device == device && seen_[i].function == function) {
-        return false;
-      }
-    }
-    if (seenCount_ >= kMaxSeenCoordinates) {
+    if (inventory_.pciCount >= kMaxPciDevices) {
       return false;
-    }
-    seen_[seenCount_++] = Coordinate {root_->SegmentNumber, bus, device, function};
-    return true;
-  }
-
-  void AddFunction(std::uint8_t bus, std::uint8_t device, std::uint8_t function)
-  {
-    std::uint32_t header0 = 0;
-    if (!Read32(bus, device, function, 0, header0) || (header0 & 0xFFFFu) == 0xFFFFu) {
-      return;
-    }
-    if (!NewCoordinate(bus, device, function) || inventory_.pciCount >= kMaxPciDevices) {
-      return;
     }
     std::uint32_t classRevision = 0;
     std::uint32_t subsystem = 0;
-    (void)Read32(bus, device, function, 8, classRevision);
-    (void)Read32(bus, device, function, 0x2C, subsystem);
+    if (!Read32(bus, device, function, 8, classRevision) ||
+        !Read32(bus, device, function, 0x2C, subsystem)) {
+      return false;
+    }
     PciDeviceId& id = inventory_.pciDevices[inventory_.pciCount];
     id.vendorId = static_cast<std::uint16_t>(header0 & 0xFFFFu);
     id.deviceId = static_cast<std::uint16_t>(header0 >> 16);
@@ -116,26 +98,35 @@ class PciScanner final {
     id.subsystemVendorId = static_cast<std::uint16_t>(subsystem & 0xFFFFu);
     id.subsystemDeviceId = static_cast<std::uint16_t>(subsystem >> 16);
     ++inventory_.pciCount;
+    return true;
   }
 
-  void ScanDevice(std::uint8_t bus, std::uint8_t device)
+  bool ScanDevice(std::uint8_t bus, std::uint8_t device)
   {
-    std::uint32_t header0 = 0;
-    if (!Read32(bus, device, 0, 0, header0) || (header0 & 0xFFFFu) == 0xFFFFu) {
-      return;
+    std::uint32_t header = 0;
+    if (!Read32(bus, device, 0, 0, header)) {
+      return false;
     }
-    std::uint8_t headerType = 0;
-    (void)Read8(bus, device, 0, 0x0E, headerType);
-    const std::uint8_t functionCount = (headerType & 0x80u) != 0 ? 8 : 1;
-    for (std::uint8_t function = 0; function < functionCount; ++function) {
-      AddFunction(bus, device, function);
+    if ((header & 0xFFFFu) == 0xFFFFu) {
+      return true;
     }
+    std::uint8_t type = 0;
+    if (!Read8(bus, device, 0, 0x0E, type) || !AddFunction(bus, device, 0, header)) {
+      return false;
+    }
+    if (type & 0x80u) {
+      for (std::uint8_t function = 1; function < 8; ++function) {
+        if (!Read32(bus, device, function, 0, header) ||
+            ((header & 0xFFFFu) != 0xFFFFu && !AddFunction(bus, device, function, header))) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL* root_;
   HardwareInventory& inventory_;
-  Coordinate seen_[kMaxSeenCoordinates] {};
-  std::size_t seenCount_ = 0;
 };
 
 bool CollectPci(HardwareInventory& inventory)
@@ -149,10 +140,11 @@ bool CollectPci(HardwareInventory& inventory)
   }
   for (UINTN i = 0; i < count; ++i) {
     EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL* root = nullptr;
-    if (!EFI_ERROR(gBS->HandleProtocol(handles[i], &gEfiPciRootBridgeIoProtocolGuid,
-                                      reinterpret_cast<VOID**>(&root))) &&
-        root != nullptr) {
-      PciScanner(root, inventory).ScanAllBuses();
+    if (EFI_ERROR(gBS->HandleProtocol(handles[i], &gEfiPciRootBridgeIoProtocolGuid,
+                                      reinterpret_cast<VOID**>(&root))) ||
+        !root || !PciScanner(root, inventory).ScanAllBuses()) {
+      gBS->FreePool(handles);
+      return false;
     }
   }
   gBS->FreePool(handles);
@@ -161,7 +153,7 @@ bool CollectPci(HardwareInventory& inventory)
 
 // --- Накопители -------------------------------------------------------------
 
-EFI_HANDLE FindAncestor(EFI_HANDLE handle, EFI_GUID* guid)
+EFI_HANDLE FindAncestor(EFI_HANDLE handle, EFI_GUID* guid, EFI_DEVICE_PATH_PROTOCOL** node = nullptr)
 {
   EFI_DEVICE_PATH_PROTOCOL* path = DevicePathFromHandle(handle);
   if (path == nullptr) {
@@ -172,30 +164,99 @@ EFI_HANDLE FindAncestor(EFI_HANDLE handle, EFI_GUID* guid)
   if (EFI_ERROR(gBS->LocateDevicePath(guid, &remaining, &ancestor))) {
     return nullptr;
   }
+  if (node) *node = remaining;
   return ancestor;
 }
 
-bool DetectBusKind(EFI_HANDLE handle, DiskBusKind& kind)
+// Один синхронный запрос к устройству, адресованному остатком его пути.
+// Порт, namespace и LUN в манифесте не фиксируются (глава 2, §2.3.3).
+constexpr UINT64 kTimeout = 5 * 10000000ULL; // 5 с, единицы 100 нс.
+
+bool Identify(EFI_ATA_PASS_THRU_PROTOCOL* ata, EFI_DEVICE_PATH_PROTOCOL* node,
+              UINT8* data, VOID* auxiliary, Guid& result)
 {
-  void* protocol = nullptr;
-  if (!EFI_ERROR(gBS->HandleProtocol(handle, &gVirtioDeviceProtocolGuid, &protocol)) &&
-      protocol != nullptr) {
-    kind = DiskBusKind::Virtio;
-    return true;
-  }
-  if (FindAncestor(handle, &gEfiAtaPassThruProtocolGuid) != nullptr) {
-    kind = DiskBusKind::Ata;
-    return true;
-  }
-  if (FindAncestor(handle, &gEfiNvmExpressPassThruProtocolGuid) != nullptr) {
-    kind = DiskBusKind::Nvme;
-    return true;
-  }
-  if (FindAncestor(handle, &gEfiExtScsiPassThruProtocolGuid) != nullptr) {
-    kind = DiskBusKind::Scsi;
-    return true;
-  }
-  return false;
+  UINT16 port, multiplier;
+  if (ata->GetDevice(ata, node, &port, &multiplier) != EFI_SUCCESS) return false;
+  EFI_ATA_COMMAND_BLOCK cmd {};
+  cmd.AtaCommand = ATA_CMD_IDENTIFY_DRIVE;
+  cmd.AtaDeviceHead = static_cast<UINT8>(0xe0 | (multiplier == 0xffff ? 0 : multiplier << 4));
+  EFI_ATA_PASS_THRU_COMMAND_PACKET packet {};
+  packet.Acb = &cmd;
+  packet.Asb = static_cast<EFI_ATA_STATUS_BLOCK*>(auxiliary);
+  packet.InDataBuffer = data;
+  packet.InTransferLength = sizeof(ATA_IDENTIFY_DATA);
+  packet.Protocol = EFI_ATA_PASS_THRU_PROTOCOL_PIO_DATA_IN;
+  packet.Length = EFI_ATA_PASS_THRU_LENGTH_BYTES | EFI_ATA_PASS_THRU_LENGTH_SECTOR_COUNT;
+  packet.Timeout = kTimeout;
+  return ata->PassThru(ata, port, multiplier, &packet, nullptr) == EFI_SUCCESS &&
+         !(packet.Asb->AtaStatus & (BIT7 | BIT5 | BIT0)) &&
+         DecodeSerial(DiskBusKind::Ata, data, packet.InTransferLength, result);
+}
+
+bool Identify(EFI_NVM_EXPRESS_PASS_THRU_PROTOCOL* nvme, EFI_DEVICE_PATH_PROTOCOL* node,
+              UINT8* data, VOID*, Guid& result)
+{
+  UINT32 ns;
+  if (nvme->GetNamespace(nvme, node, &ns) != EFI_SUCCESS || !ns) return false;
+  EFI_NVM_EXPRESS_COMMAND cmd {};
+  cmd.Cdw0.Opcode = NVME_ADMIN_IDENTIFY_CMD;
+  cmd.Cdw10 = 1; // CNS=1, NSID=0: Identify Controller
+  cmd.Flags = CDW10_VALID;
+  EFI_NVM_EXPRESS_COMPLETION completion {};
+  EFI_NVM_EXPRESS_PASS_THRU_COMMAND_PACKET packet {};
+  packet.NvmeCmd = &cmd;
+  packet.NvmeCompletion = &completion;
+  packet.TransferBuffer = data;
+  packet.TransferLength = sizeof(NVME_ADMIN_CONTROLLER_DATA);
+  packet.CommandTimeout = kTimeout;
+  packet.QueueType = NVME_ADMIN_QUEUE;
+  return nvme->PassThru(nvme, 0, &packet, nullptr) == EFI_SUCCESS &&
+         !(completion.DW3 & 0xfffe0000u) &&
+         DecodeSerial(DiskBusKind::Nvme, data, packet.TransferLength, result);
+}
+
+bool Identify(EFI_EXT_SCSI_PASS_THRU_PROTOCOL* scsi, EFI_DEVICE_PATH_PROTOCOL* node,
+              UINT8* data, VOID* auxiliary, Guid& result)
+{
+  UINT8 address[TARGET_MAX_BYTES] {};
+  UINT8* target = address;
+  UINT64 lun;
+  if (scsi->GetTargetLun(scsi, node, &target, &lun) != EFI_SUCCESS || !target) return false;
+  // INQUIRY, EVPD=1, страница Unit Serial Number.
+  UINT8 cdb[] = {EFI_SCSI_OP_INQUIRY, 1, 0x80, 0, 255, 0};
+  EFI_EXT_SCSI_PASS_THRU_SCSI_REQUEST_PACKET packet {};
+  packet.Cdb = cdb;
+  packet.CdbLength = sizeof(cdb);
+  packet.InDataBuffer = data;
+  packet.InTransferLength = cdb[4];
+  packet.SenseData = auxiliary;
+  packet.SenseDataLength = sizeof(EFI_SCSI_SENSE_DATA);
+  packet.DataDirection = EFI_EXT_SCSI_DATA_DIRECTION_READ;
+  packet.Timeout = kTimeout;
+  return scsi->PassThru(scsi, target, lun, &packet, nullptr) == EFI_SUCCESS &&
+         packet.HostAdapterStatus == EFI_EXT_SCSI_STATUS_HOST_ADAPTER_OK &&
+         packet.TargetStatus == EFI_EXT_SCSI_STATUS_TARGET_GOOD &&
+         packet.InTransferLength <= cdb[4] &&
+         DecodeSerial(DiskBusKind::Scsi, data, packet.InTransferLength, result);
+}
+
+template <typename Protocol>
+bool ReadSerial(EFI_HANDLE controller, EFI_GUID* guid, EFI_DEVICE_PATH_PROTOCOL* node, Guid& result)
+{
+  Protocol* protocol = nullptr;
+  if (!node || IsDevicePathEnd(node) ||
+      EFI_ERROR(gBS->HandleProtocol(controller, guid, reinterpret_cast<VOID**>(&protocol))) ||
+      !protocol || !protocol->Mode) return false;
+  const UINTN align = protocol->Mode->IoAlign;
+  if ((align && (align & (align - 1))) || align > SIZE_64KB) return false;
+  const UINTN stride = align > EFI_PAGE_SIZE ? align : EFI_PAGE_SIZE;
+  const UINTN pages = EFI_SIZE_TO_PAGES(2 * stride);
+  auto* data = static_cast<UINT8*>(AllocateAlignedPages(pages, stride));
+  if (!data) return false;
+  ZeroMem(data, 2 * stride);
+  const bool ok = Identify(protocol, node, data, data + stride, result);
+  FreeAlignedPages(data, pages);
+  return ok;
 }
 
 bool ReadControllerIdentity(EFI_HANDLE handle, DiskId& id)
@@ -238,55 +299,75 @@ bool ReadDiskGuid(EFI_DISK_IO_PROTOCOL* diskIo, std::uint32_t mediaId, Guid& gui
   return true;
 }
 
-void CollectDisks(HardwareInventory& inventory)
+bool ReadIdentity(EFI_HANDLE handle, UINT32 mediaId, DiskId& id)
+{
+  VOID* virtio = nullptr;
+  if (!EFI_ERROR(gBS->HandleProtocol(handle, &gVirtioDeviceProtocolGuid, &virtio)) && virtio) {
+    id.busKind = DiskBusKind::Virtio;
+    EFI_DISK_IO_PROTOCOL* io = nullptr;
+    return !EFI_ERROR(gBS->HandleProtocol(handle, &gEfiDiskIoProtocolGuid,
+                                          reinterpret_cast<VOID**>(&io))) &&
+           ReadDiskGuid(io, mediaId, id.diskGuid);
+  }
+  EFI_DEVICE_PATH_PROTOCOL* node = nullptr;
+  if (auto h = FindAncestor(handle, &gEfiAtaPassThruProtocolGuid, &node)) {
+    id.busKind = DiskBusKind::Ata;
+    return ReadSerial<EFI_ATA_PASS_THRU_PROTOCOL>(h, &gEfiAtaPassThruProtocolGuid, node, id.diskGuid);
+  }
+  if (auto h = FindAncestor(handle, &gEfiNvmExpressPassThruProtocolGuid, &node)) {
+    id.busKind = DiskBusKind::Nvme;
+    return ReadSerial<EFI_NVM_EXPRESS_PASS_THRU_PROTOCOL>(h, &gEfiNvmExpressPassThruProtocolGuid,
+                                                         node, id.diskGuid);
+  }
+  if (auto h = FindAncestor(handle, &gEfiExtScsiPassThruProtocolGuid, &node)) {
+    id.busKind = DiskBusKind::Scsi;
+    return ReadSerial<EFI_EXT_SCSI_PASS_THRU_PROTOCOL>(h, &gEfiExtScsiPassThruProtocolGuid,
+                                                      node, id.diskGuid);
+  }
+  return false;
+}
+
+bool CollectDisks(HardwareInventory& inventory)
 {
   EFI_HANDLE* handles = nullptr;
   UINTN count = 0;
   if (EFI_ERROR(gBS->LocateHandleBuffer(ByProtocol, &gEfiBlockIoProtocolGuid, nullptr, &count,
                                        &handles))) {
-    return;
+    return false;
   }
-  for (UINTN i = 0; i < count && inventory.diskCount < kMaxDisks; ++i) {
+  bool complete = true;
+  for (UINTN i = 0; i < count; ++i) {
     EFI_BLOCK_IO_PROTOCOL* block = nullptr;
-    EFI_DISK_IO_PROTOCOL* diskIo = nullptr;
     if (EFI_ERROR(gBS->HandleProtocol(handles[i], &gEfiBlockIoProtocolGuid,
                                      reinterpret_cast<VOID**>(&block))) ||
-        block == nullptr || block->Media == nullptr || !block->Media->MediaPresent ||
-        block->Media->LogicalPartition ||
-        EFI_ERROR(gBS->HandleProtocol(handles[i], &gEfiDiskIoProtocolGuid,
-                                      reinterpret_cast<VOID**>(&diskIo))) ||
-        diskIo == nullptr) {
+        !block || !block->Media) {
+      complete = false;
+      break;
+    }
+    if (!block->Media->MediaPresent || block->Media->LogicalPartition) {
       continue;
     }
     DiskId id {};
-    if (!DetectBusKind(handles[i], id.busKind)) {
-      DEBUG((DEBUG_WARN, "M9: тип шины накопителя не определён, запись пропущена\n"));
-      continue;
-    }
-    if (!ReadControllerIdentity(handles[i], id)) {
-      DEBUG((DEBUG_WARN, "M9: PCI-идентичность контроллера накопителя не прочитана\n"));
-    }
-    if (!ReadDiskGuid(diskIo, block->Media->MediaId, id.diskGuid)) {
-      DEBUG((DEBUG_WARN, "M9: заголовок GPT накопителя не прочитан\n"));
-      ZeroMem(&id.diskGuid, sizeof(id.diskGuid));
+    if (inventory.diskCount >= kMaxDisks || !ReadControllerIdentity(handles[i], id) ||
+        !ReadIdentity(handles[i], block->Media->MediaId, id)) {
+      complete = false;
+      break;
     }
     inventory.disks[inventory.diskCount++] = id;
   }
-  if (handles != nullptr) {
-    gBS->FreePool(handles);
-  }
+  gBS->FreePool(handles);
+  return complete;
 }
 
 } // namespace
 
-bool ReadActualInventory(HardwareInventory& inventory)
+HbError ReadActualInventory(HardwareInventory& inventory)
 {
   inventory = {};
   if (!CollectPci(inventory)) {
-    return false;
+    return HbError::HardwareDeviceMismatch;
   }
-  CollectDisks(inventory);
-  return true;
+  return CollectDisks(inventory) ? HbError::None : HbError::HardwareDiskMismatch;
 }
 
 } // namespace hb::m9

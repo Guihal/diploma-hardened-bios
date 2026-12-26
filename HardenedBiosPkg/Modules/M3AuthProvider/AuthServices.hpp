@@ -9,6 +9,7 @@ namespace hb {
 
 /// C-точка входа BDS-конвейера (реализация в M3AuthProviderDxe.cpp).
 extern "C" BOOLEAN EFIAPI HbAuthBootLogin(VOID* service);
+extern "C" BOOLEAN EFIAPI HbAuthorizeJournalRecovery(VOID* service);
 
 template <typename GuidType>
 GuidType GuidFromBytes(const std::uint8_t (&bytes)[16])
@@ -45,8 +46,9 @@ struct AuthServices {
     : vault(store), entropy(store), journal(log), core(vault, manifest, journal, clock, console, entropy)
   {
     protocol.Signature = HB_AUTH_BOOT_SIGNATURE;
-    protocol.Service = static_cast<VOID*>(&core);
+    protocol.Service = static_cast<VOID*>(this);
     protocol.BootLogin = HbAuthBootLogin;
+    protocol.AuthorizeJournalRecovery = HbAuthorizeJournalRecovery;
   }
 };
 

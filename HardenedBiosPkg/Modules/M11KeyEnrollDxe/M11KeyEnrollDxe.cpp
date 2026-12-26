@@ -68,7 +68,7 @@ namespace {
 constexpr UINT8 kPostKeyEnroll = 0x8C;
 
 /// Диагностическая инъекция сбоя записи KEK (T-SB-8). В рабочем выпуске
-/// HbTcgFaultActive всегда FALSE; имя читается только в HB_DIAG_BUILD.
+/// HbTcgFaultActive всегда FALSE; имя читается только в тестовых сборках.
 constexpr char kFaultKekWrite[] = "sb-kek-write";
 
 /// Буферы фактических значений переменных: живут, пока жив EnrollInput.
@@ -84,8 +84,24 @@ EFI_GUID GuidFromBytes(const std::uint8_t (&bytes)[16])
   return guid;
 }
 
-void Halt(HbError error, const char* reason, HbEventCode code = HbEventCode::SecurityKeyEnrollFailed)
+EFI_STATUS PublishResult(HbError error, const char* reason)
 {
+  static EnrollmentResult result {};
+  result = {error, reason};
+  EFI_GUID guid = kEnrollmentResultGuid;
+  EFI_HANDLE handle = nullptr;
+  if (EFI_ERROR(gBS->InstallProtocolInterface(&handle, &guid, EFI_NATIVE_INTERFACE, &result))) {
+    HbTcgHalt(kPostKeyEnroll, HbErrorCode(HbError::SecureBootEnrollConflict), "publish-m11");
+  }
+  return EFI_SUCCESS;
+}
+
+EFI_STATUS Halt(HbError error, const char* reason, HbEventCode code = HbEventCode::SecurityKeyEnrollFailed)
+{
+  // T-SB-6 requires an immediate stop. Other failures reach only the BDS diagnostic gate.
+  if (code != HbEventCode::BootSetupModeRollback) {
+    return PublishResult(error, reason);
+  }
   AppendJournalEvent(code, "M11");
   HbTcgHalt(kPostKeyEnroll, HbErrorCode(error), reason);
   CpuDeadLoop();
@@ -299,25 +315,26 @@ bool ExecuteWrites(const EnrollPlan& plan, const SecureBootKeys& expected, KeyBu
   return true;
 }
 
-void ExecutePlan(const EnrollPlan& plan, ISecureStore& store, const SecureBootKeys& expected,
+EFI_STATUS ExecutePlan(const EnrollPlan& plan, ISecureStore& store, const SecureBootKeys& expected,
                  KeyBuffers& buffers)
 {
   if (plan.action == Action::Halt) {
-    Halt(plan.haltError, plan.haltEvent == HbEventCode::BootSetupModeRollback ?
+    return Halt(plan.haltError, plan.haltEvent == HbEventCode::BootSetupModeRollback ?
          "sb-violation" : "decide", plan.haltEvent);
   }
   if (plan.markStarted) {
     AppendJournalEvent(HbEventCode::SecurityKeyEnrollStarted, "M11");
     if (!WritePhase(store, kPhaseStartedValue)) {
-      Halt(HbError::SecureBootEnrollConflict, "phase-start");
+      return Halt(HbError::SecureBootEnrollConflict, "phase-start");
     }
   }
   if (!ExecuteWrites(plan, expected, buffers)) {
-    Halt(HbError::SecureBootEnrollConflict, "key-write");
+    return Halt(HbError::SecureBootEnrollConflict, "key-write");
   }
   if (plan.reset) {
     ResetPlatform();
   }
+  return PublishResult(HbError::None, nullptr);
 }
 
 /// Собрать вход решения из платформы. Ошибка чтения хранилища не маскируется:
@@ -370,11 +387,11 @@ extern "C" EFI_STATUS EFIAPI M11KeyEnrollEntry(EFI_HANDLE ImageHandle,
 
   ManifestReader manifest;
   if (!hb::OpenPlatformManifest(manifest)) {
-    Halt(HbError::SecureBootEnrollConflict, "manifest");
+    return Halt(HbError::SecureBootEnrollConflict, "manifest");
   }
   ISecureStore* store = nullptr;
   if (!FindStore(store)) {
-    Halt(HbError::SecureBootEnrollConflict, "store");
+    return Halt(HbError::SecureBootEnrollConflict, "store");
   }
 
   EnrollInput input;
@@ -383,10 +400,8 @@ extern "C" EFI_STATUS EFIAPI M11KeyEnrollEntry(EFI_HANDLE ImageHandle,
 
   KeyBuffers buffers {};
   if (input.phase != Phase::Completed && !ReadAllKeys(buffers, input.actual)) {
-    Halt(HbError::SecureBootEnrollConflict, "key-read");
+    return Halt(HbError::SecureBootEnrollConflict, "key-read");
   }
   const EnrollPlan plan = DecideEnroll(input);
-  ExecutePlan(plan, *store, input.expected, buffers);
-  DEBUG((DEBUG_INFO, "M11: зачисление ключей Secure Boot не требуется\n"));
-  return EFI_SUCCESS;
+  return ExecutePlan(plan, *store, input.expected, buffers);
 }

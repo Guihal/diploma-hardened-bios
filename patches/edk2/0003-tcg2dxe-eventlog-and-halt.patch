@@ -1,5 +1,5 @@
 diff --git a/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c b/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c
-index 096e3ef..3b4bb11 100644
+index 096e3ef..86b3b2d 100644
 --- a/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c
 +++ b/SecurityPkg/Tcg/Tcg2Dxe/Tcg2Dxe.c
 @@ -15,6 +15,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -10,7 +10,61 @@ index 096e3ef..3b4bb11 100644
  #include <Guid/EventGroup.h>
  #include <Guid/EventExitBootServiceFailed.h>
  #include <Guid/ImageAuthentication.h>
-@@ -972,7 +973,7 @@ TcgDxeLogEvent (
+@@ -702,6 +703,40 @@ DumpEventLog (
+   return;
+ }
+-
++
++// Keep the first GetEventLog boundary and event count outside the published
++// table. Each subsequent TCG2 event must occur in both logs, byte for byte.
++STATIC UINTN   mHbFinalStart;
++STATIC UINT64  mHbFinalCount;
++
++STATIC
++VOID
++HbCheckFinalEvents (
++  IN UINTN  Index
++  )
++{
++  TCG_EVENT_LOG_AREA_STRUCT    *Main;
++  TCG_EVENT_LOG_AREA_STRUCT    *Final;
++  EFI_TCG2_FINAL_EVENTS_TABLE  *Table;
++
++  Main  = &mTcgDxeData.EventLogAreaStruct[Index];
++  Final = &mTcgDxeData.FinalEventLogAreaStruct[Index];
++  if (!mTcgDxeData.GetEventLogCalled[Index]) {
++    mHbFinalStart = Main->EventLogSize;
++  }
++
++  if (EFI_ERROR (EfiGetSystemConfigurationTable (&gEfiTcg2FinalEventsTableGuid, (VOID **)&Table)) ||
++      (Table == NULL) || (Table != mTcgDxeData.FinalEventsTable[Index]) ||
++      (Table->Version != EFI_TCG2_FINAL_EVENTS_TABLE_VERSION) ||
++      (Table->NumberOfEvents != mHbFinalCount) || Main->EventLogTruncated || Final->EventLogTruncated ||
++      (Main->EventLogSize > Main->Laml) || (Final->EventLogSize > Final->Laml) ||
++      (Main->EventLogSize < mHbFinalStart) || (Main->EventLogSize - mHbFinalStart != Final->EventLogSize) ||
++      (CompareMem ((VOID *)(UINTN)(Main->Lasa + mHbFinalStart), (VOID *)(UINTN)Final->Lasa, Final->EventLogSize) != 0) ||
++      HbTcgFaultActive (HB_TCG_FAULT_FINAL_EVENTS))
++  {
++    HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "Final events table");
++  }
++}
++
+ /**
+   The EFI_TCG2_PROTOCOL Get Event Log function call allows a caller to
+   retrieve the address of a given event log and its last entry.
+@@ -781,6 +816,10 @@ Tcg2GetEventLog (
+     *EventLogTruncated = mTcgDxeData.EventLogAreaStruct[Index].EventLogTruncated;
+   }
+-
++
++  if (EventLogFormat == EFI_TCG2_EVENT_LOG_FORMAT_TCG_2) {
++    HbCheckFinalEvents (Index);
++  }
++
+   // Dump Event Log for debug purpose
+   if ((EventLogLocation != NULL) && (EventLogLastEntry != NULL)) {
+     DumpEventLog (EventLogFormat, *EventLogLocation, *EventLogLastEntry, mTcgDxeData.FinalEventsTable[Index]);
+@@ -972,7 +1011,7 @@ TcgDxeLogEvent (
    EventLogAreaStruct = &mTcgDxeData.EventLogAreaStruct[Index];
  
    if (EventLogAreaStruct->EventLogTruncated) {
@@ -19,7 +73,7 @@ index 096e3ef..3b4bb11 100644
    }
  
    Status = TcgCommLogEvent (
-@@ -982,10 +983,15 @@ TcgDxeLogEvent (
+@@ -982,10 +1021,15 @@ TcgDxeLogEvent (
               NewEventData,
               NewEventSize
               );
@@ -36,7 +90,7 @@ index 096e3ef..3b4bb11 100644
    } else if (Status == EFI_SUCCESS) {
      EventLogAreaStruct->EventLogStarted = TRUE;
    }
-@@ -995,16 +1001,13 @@ TcgDxeLogEvent (
+@@ -995,16 +1039,13 @@ TcgDxeLogEvent (
    //
    if (mTcgDxeData.GetEventLogCalled[Index]) {
      if (mTcgDxeData.FinalEventsTable[Index] == NULL) {
@@ -55,7 +109,7 @@ index 096e3ef..3b4bb11 100644
      }
  
      Status = TcgCommLogEvent (
-@@ -1016,7 +1019,9 @@ TcgDxeLogEvent (
+@@ -1016,13 +1057,16 @@ TcgDxeLogEvent (
                 );
      if (Status == EFI_OUT_OF_RESOURCES) {
        EventLogAreaStruct->EventLogTruncated = TRUE;
@@ -66,7 +120,14 @@ index 096e3ef..3b4bb11 100644
      } else if (Status == EFI_SUCCESS) {
        EventLogAreaStruct->EventLogStarted = TRUE;
        //
-@@ -1240,7 +1245,7 @@ TcgDxeHashLogExtendEvent (
+       // Increase the NumberOfEvents in FinalEventsTable
+       //
+       (mTcgDxeData.FinalEventsTable[Index])->NumberOfEvents++;
++      mHbFinalCount++;
+       DEBUG ((DEBUG_INFO, "FinalEventsTable->NumberOfEvents - 0x%x\n", (mTcgDxeData.FinalEventsTable[Index])->NumberOfEvents));
+       DEBUG ((DEBUG_INFO, "  Size - 0x%x\n", (UINTN)EventLogAreaStruct->EventLogSize));
+     }
+@@ -1240,7 +1284,7 @@ TcgDxeHashLogExtendEvent (
    TCG_PCR_EVENT2_HDR  NoActionEvent;
  
    if (!mTcgDxeData.BsCap.TPMPresentFlag) {
@@ -75,7 +136,7 @@ index 096e3ef..3b4bb11 100644
    }
  
    if (NewEventHdr->EventType == EV_NO_ACTION) {
-@@ -1283,6 +1288,12 @@ TcgDxeHashLogExtendEvent (
+@@ -1283,6 +1327,12 @@ TcgDxeHashLogExtendEvent (
      }
    }
  
@@ -88,7 +149,7 @@ index 096e3ef..3b4bb11 100644
    if (Status == EFI_DEVICE_ERROR) {
      DEBUG ((DEBUG_ERROR, "TcgDxeHashLogExtendEvent - %r. Disable TPM.\n", Status));
      mTcgDxeData.BsCap.TPMPresentFlag = FALSE;
-@@ -1875,7 +1884,9 @@ SetupEventLog (
+@@ -1875,7 +1925,9 @@ SetupEventLog (
               (GuidHob.Raw = GetNextGuidHob (mTcg2EventInfo[Index].EventGuid, GuidHob.Raw)) != NULL)
        {
          TcgEvent = AllocateCopyPool (GET_GUID_HOB_DATA_SIZE (GuidHob.Guid), GET_GUID_HOB_DATA (GuidHob.Guid));
@@ -99,24 +160,26 @@ index 096e3ef..3b4bb11 100644
          GuidHob.Raw = GET_NEXT_HOB (GuidHob);
          switch (mTcg2EventInfo[Index].LogFormat) {
            case EFI_TCG2_EVENT_LOG_FORMAT_TCG_1_2:
-@@ -2601,28 +2612,49 @@ OnExitBootServices (
-   IN      VOID       *Context
+@@ -2602,27 +2654,52 @@ OnExitBootServices (
    )
  {
--  EFI_STATUS  Status;
-+  EFI_STATUS                  Status;
-+  EFI_TCG2_FINAL_EVENTS_TABLE  *FinalEventsTable;
+   EFI_STATUS  Status;
++  UINTN       Index;
 +
-+  //
-+  // Изделие: таблица Final Events обязательна до передачи управления ОС;
-+  // её отсутствие или неверная версия - останов, а не предупреждение.
-+  //
-+  if (EFI_ERROR (EfiGetSystemConfigurationTable (&gEfiTcg2FinalEventsTableGuid, (VOID **)&FinalEventsTable)) ||
-+      (FinalEventsTable == NULL) ||
-+      (FinalEventsTable->Version != EFI_TCG2_FINAL_EVENTS_TABLE_VERSION) ||
-+      HbTcgFaultActive (HB_TCG_FAULT_FINAL_EVENTS))
-+  {
-+    HbTcgHalt (HB_POST_TPM_EVENTLOG, "HB-TPM-04", "Final events table");
++  for (Index = 0; Index < ARRAY_SIZE (mTcg2EventInfo); Index++) {
++    if (mTcg2EventInfo[Index].LogFormat == EFI_TCG2_EVENT_LOG_FORMAT_TCG_2) {
++      HbCheckFinalEvents (Index);
++#if defined(HB_DIAG_BUILD) || defined(HB_FAULT_TEST)
++      if (HbTcgFaultActive ("tcg-exit-main-full")) {
++        mTcgDxeData.EventLogAreaStruct[Index].Laml = mTcgDxeData.EventLogAreaStruct[Index].EventLogSize;
++      }
++
++      if (HbTcgFaultActive ("tcg-exit-final-full")) {
++        mTcgDxeData.FinalEventLogAreaStruct[Index].Laml = mTcgDxeData.FinalEventLogAreaStruct[Index].EventLogSize;
++      }
++#endif
++      break;
++    }
 +  }
  
    //
@@ -160,7 +223,7 @@ index 096e3ef..3b4bb11 100644
    }
  }
  
-@@ -2658,12 +2690,16 @@ OnExitBootServicesFailed (
+@@ -2658,12 +2735,16 @@ OnExitBootServicesFailed (
    //
    // Measure Failure of ExitBootServices,
    //

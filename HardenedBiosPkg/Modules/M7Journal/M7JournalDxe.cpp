@@ -8,24 +8,10 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-extern "C" {
-#include <Uefi.h>
-#include <Guid/EventGroup.h>
-#include <Library/BaseLib.h>
-#include <Library/BaseMemoryLib.h>
-#include <Library/DebugLib.h>
-#include <Library/MemoryAllocationLib.h>
-#include <Library/UefiBootServicesTableLib.h>
-#include <Library/UefiDriverEntryPoint.h>
-#include <Library/UefiRuntimeServicesTableLib.h>
-#include <Protocol/Tcg2Protocol.h>
-}
-#include <new>
-
-#include <HbEventCatalog.hpp>
-#include <HbJournalCore.hpp>
-#include <HbSecureStore.hpp>
-#include <HbTcg.hpp>
+#include "JournalDxe.hpp"
+#include <HbJournalDxe.hpp>
+#include "JournalStorage.hpp"
+#include "JournalMeasurement.hpp"
 
 // EDK II не линкует libstdc++: размещение объектов даёт AllocatePool.
 void* operator new(std::size_t size)
@@ -46,29 +32,6 @@ void operator delete(void* pointer, std::size_t) noexcept
 using namespace hb;
 
 namespace {
-
-static_assert(kJournalSnapshotBytes == kJournalSnapshotSize,
-              "формат снимка M7 совпадает с payload M10 JournalSnapshot");
-
-CHAR16 mJournalVariableName[] = { 'H', 'b', 'J', 'o', 'u', 'r', 'n', 'a', 'l', 0 };
-CHAR16 mJournalExportName[] = { 'H', 'b', 'J', 'o', 'u', 'r', 'n', 'a', 'l', 'C', 'o', 'p', 'y', 0 };
-
-EFI_GUID GuidFromBytes(const std::uint8_t (&bytes)[16])
-{
-  EFI_GUID guid;
-  for (std::size_t i = 0; i < sizeof(guid); ++i) {
-    reinterpret_cast<std::uint8_t*>(&guid)[i] = bytes[i];
-  }
-  return guid;
-}
-
-void WipeBytes(void* data, std::size_t size)
-{
-  volatile std::uint8_t* bytes = static_cast<volatile std::uint8_t*>(data);
-  for (std::size_t i = 0; i < size; ++i) {
-    bytes[i] = 0;
-  }
-}
 
 JournalTime ReadRtcTime()
 {
@@ -98,169 +61,6 @@ void HaltJournal(HbError error)
   CpuDeadLoop();
 }
 
-/// Кольцо журнала: переменная NV+BS; справочная копия — BS+RT без NV.
-class NvRingStore final : public IJournalNv {
- public:
-  NvRingStore() : guid_(GuidFromBytes(kJournalVariableGuid.bytes)) {}
-
-  HbResult<void> ReadRing(std::uint8_t* ring, std::size_t size) override
-  {
-    UINTN dataSize = size;
-    UINT32 attributes = 0;
-    EFI_STATUS status = gRT->GetVariable(mJournalVariableName, &guid_, &attributes, &dataSize, ring);
-    if (status == EFI_NOT_FOUND) {
-      InitializeJournalRing(ring);
-      return HbResult<void>::Ok();
-    }
-    if (EFI_ERROR(status) || dataSize != size ||
-        attributes != (EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS)) {
-      return HbResult<void>::Fail(HbError::JournalCorrupt);
-    }
-    return HbResult<void>::Ok();
-  }
-
-  HbResult<void> WriteRing(const std::uint8_t* ring, std::size_t size) override
-  {
-    EFI_STATUS status = gRT->SetVariable(
-      mJournalVariableName, &guid_,
-      EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS,
-      size, const_cast<std::uint8_t*>(ring));
-    return EFI_ERROR(status) ? HbResult<void>::Fail(HbError::JournalCorrupt) : HbResult<void>::Ok();
-  }
-
-  HbResult<void> WriteExport(const std::uint8_t* ring, std::size_t size) override
-  {
-    // Копия текущего запуска: прежняя копия другого размера/атрибутов удаляется.
-    EFI_STATUS removed = gRT->SetVariable(mJournalExportName, &guid_, 0, 0, NULL);
-    if (EFI_ERROR(removed) && removed != EFI_NOT_FOUND) {
-      return HbResult<void>::Fail(HbError::JournalCorrupt);
-    }
-    EFI_STATUS status = gRT->SetVariable(
-      mJournalExportName, &guid_,
-      EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS,
-      size, const_cast<std::uint8_t*>(ring));
-    return EFI_ERROR(status) ? HbResult<void>::Fail(HbError::JournalCorrupt) : HbResult<void>::Ok();
-  }
-
- private:
-  EFI_GUID guid_;
-};
-
-class M10SnapshotStore final : public IJournalSnapshotStore {
- public:
-  explicit M10SnapshotStore(ISecureStore& store) : store_(store) {}
-
-  HbResult<void> Read(bool& defined, JournalSnapshot& snapshot) override
-  {
-    HbResult<VaultValue> value = store_.Read(VaultId::JournalSnapshot);
-    if (!value) {
-      return HbResult<void>::Fail(value.Error() == HbError::AuthStorageCorrupt
-                                    ? HbError::JournalCorrupt
-                                    : HbError::TpmUnavailable);
-    }
-    defined = value.Value().defined;
-    if (!defined) {
-      return HbResult<void>::Ok();
-    }
-    if (value.Value().size != kJournalSnapshotBytes) {
-      return HbResult<void>::Fail(HbError::JournalCorrupt);
-    }
-    return DecodeJournalSnapshot(value.Value().data, value.Value().size, snapshot);
-  }
-
-  HbResult<void> Write(const JournalSnapshot& snapshot) override
-  {
-    std::uint8_t raw[kJournalSnapshotBytes] = {};
-    EncodeJournalSnapshot(snapshot, raw);
-    HbResult<void> written = store_.Write(VaultId::JournalSnapshot, raw, sizeof(raw));
-    WipeBytes(raw, sizeof(raw));
-    if (!written) {
-      return HbResult<void>::Fail(written.Error() == HbError::AuthStorageCorrupt
-                                    ? HbError::JournalCorrupt
-                                    : HbError::TpmUnavailable);
-    }
-    return HbResult<void>::Ok();
-  }
-
- private:
-  ISecureStore& store_;
-};
-
-/// Эпоха журнала: 16 случайных байт TPM из M10 (architecture #journal).
-/// M10 остаётся единственным владельцем TPM-энтропии. FillEpoch вызывается
-/// только при создании новой эпохи (журнал Uninitialized), дальше эпоха
-/// хранится в снимке и между стартами не меняется.
-class M10Entropy final : public IJournalEntropy {
- public:
-  explicit M10Entropy(ISecureStore& store) : store_(store) {}
-
-  HbResult<void> FillEpoch(std::uint8_t (&epoch)[kJournalEpochSize]) override
-  {
-    HbResult<void> random = store_.GetRandom(epoch, sizeof(epoch));
-    if (!random) {
-      return HbResult<void>::Fail(HbError::TpmUnavailable);
-    }
-    return HbResult<void>::Ok();
-  }
-
- private:
-  ISecureStore& store_;
-};
-
-/// PCR 6 + TCG Event Log. Ошибка расширения или усечение журнала = останов.
-class TcgMeasurement final : public IJournalMeasurement {
- public:
-  explicit TcgMeasurement(EFI_TCG2_PROTOCOL* protocol) : protocol_(protocol) {}
-
-  HbResult<void> Measure(std::uint64_t seq, const std::uint8_t* slot) override
-  {
-    if (protocol_ == nullptr || slot == nullptr) {
-      return HbResult<void>::Fail(HbError::TpmUnavailable);
-    }
-    const UINT32 eventSize = OFFSET_OF(EFI_TCG2_EVENT, Event) + kJournalSlotSize;
-    EFI_TCG2_EVENT* event = static_cast<EFI_TCG2_EVENT*>(AllocatePool(eventSize));
-    if (event == nullptr) {
-      return HbResult<void>::Fail(HbError::TpmEventLogIncomplete);
-    }
-    ZeroMem(event, eventSize);
-    event->Size = eventSize;
-    event->Header.HeaderSize = sizeof(EFI_TCG2_EVENT_HEADER);
-    event->Header.HeaderVersion = EFI_TCG2_EVENT_HEADER_VERSION;
-    event->Header.PCRIndex = 6;
-    event->Header.EventType = EV_EVENT_TAG;
-    CopyMem(event->Event, slot, kJournalSlotSize);
-    // Для TCG2 журнального события хешируется и логируется один и тот же слот.
-    EFI_STATUS status = protocol_->HashLogExtendEvent(
-      protocol_, 0, (EFI_PHYSICAL_ADDRESS)(UINTN)slot, kJournalSlotSize, event);
-    FreePool(event);
-    if (EFI_ERROR(status)) {
-      DEBUG((DEBUG_ERROR, "M7: HashLogExtendEvent seq=%lu: %r\n", seq, status));
-      return HbResult<void>::Fail(HbError::TpmEventLogIncomplete);
-    }
-    return HbResult<void>::Ok();
-  }
-
-  HbResult<void> CheckComplete() override
-  {
-    if (protocol_ == nullptr) {
-      return HbResult<void>::Fail(HbError::TpmUnavailable);
-    }
-    EFI_PHYSICAL_ADDRESS location = 0;
-    EFI_PHYSICAL_ADDRESS lastEntry = 0;
-    BOOLEAN truncated = FALSE;
-    EFI_STATUS status = protocol_->GetEventLog(
-      protocol_, EFI_TCG2_EVENT_LOG_FORMAT_TCG_2, &location, &lastEntry, &truncated);
-    if (EFI_ERROR(status) || truncated) {
-      DEBUG((DEBUG_ERROR, "M7: TCG Event Log неполон: %r truncated=%u\n", status, truncated));
-      return HbResult<void>::Fail(HbError::TpmEventLogIncomplete);
-    }
-    return HbResult<void>::Ok();
-  }
-
- private:
-  EFI_TCG2_PROTOCOL* protocol_;
-};
-
 struct M7Context {
   EFI_EVENT NotifyEvent;
   VOID* Registration;
@@ -277,6 +77,7 @@ struct M7Context {
 
 M7Context* mContext = nullptr;
 
+#ifdef HB_DIAG_BUILD
 EFI_STATUS WriteBootEvent(M7Context* context)
 {
   JournalEvent event;
@@ -285,6 +86,7 @@ EFI_STATUS WriteBootEvent(M7Context* context)
   event.time = ReadRtcTime();
   event.timeValid = JournalTimeIsValid(event.time);
 
+  audit::BootFields(event, 3, false);
   HbResult<void> appended = context->Core->Append(event);
   if (!appended) {
     HaltJournal(appended.Error());
@@ -296,6 +98,8 @@ EFI_STATUS WriteBootEvent(M7Context* context)
          JournalWindowStateName(context->Core->State())));
   return EFI_SUCCESS;
 }
+
+#endif
 
 VOID EFIAPI OnReadyToBoot(IN EFI_EVENT Event, IN VOID* Context)
 {
@@ -349,9 +153,23 @@ EFI_STATUS StartJournal(M7Context* context)
   context->Protocol->Signature = kJournalProtocolSignature;
   context->Protocol->Journal = context->Core;
 
+  ManifestReader manifest;
+  if (!OpenPlatformManifest(manifest)) {
+    HaltJournal(HbError::SecManifestInvalid);
+  }
+  const auto measured = MeasurePlatform(tcg2, kManifestMagic, manifest.Data(), manifest.Size());
+  if (!measured) HaltJournal(measured.Error());
+  DEBUG((DEBUG_INFO, "M7: PCR6 manifest TCG-OK\n"));
+
   HbResult<void> verified = context->Core->Verify();
   if (!verified) {
+#ifdef HB_DIAG_BUILD
     HaltJournal(verified.Error());
+#else
+    // Доступ к секрету выпуска появляется лишь в BDS. До проверки
+    // политики M2 повреждённое кольцо не трогаем.
+    DEBUG((DEBUG_ERROR, "M7: service required %a\n", HbErrorCode(verified.Error())));
+#endif
   }
   if (context->Core->State() == JournalWindowState::AfterCommit ||
       context->Core->State() == JournalWindowState::BeforeCommit) {
@@ -372,7 +190,26 @@ EFI_STATUS StartJournal(M7Context* context)
   }
 
   context->Started = true;
+  if (!verified) {
+    return EFI_SUCCESS;
+  }
+  if (context->Core->State() == JournalWindowState::AfterCommit) {
+    JournalEvent recovery;
+    recovery.code = static_cast<std::uint16_t>(HbEventCode::JournalRecovered);
+    recovery.subject = JournalSubject::Service;
+    recovery.time = ReadRtcTime();
+    const auto recorded = context->Core->Append(recovery);
+    if (!recorded) {
+      HaltJournal(recorded.Error());
+    }
+    DEBUG((DEBUG_INFO, "M7: journal event=0x0701 PCR6 TCG-OK\n"));
+  }
+#ifdef HB_DIAG_BUILD
   return WriteBootEvent(context);
+#else
+  // Результаты SEC, PEI и DXE сообщит M2 после сверки DXE FV в BDS.
+  return EFI_SUCCESS;
+#endif
 }
 
 VOID EFIAPI OnSecureStoreReady(IN EFI_EVENT Event, IN VOID* Context)

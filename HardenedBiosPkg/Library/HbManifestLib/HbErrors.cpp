@@ -37,7 +37,7 @@ constexpr ErrorRecord kErrors[] = {
   { HbError::AuthUserLockedOut, "HB-AUTH-04", "Пользователь заблокирован" },
 
   { HbError::BootDeviceUnavailable, "HB-BOOT-01", "Загрузочное устройство или ESP недоступны" },
-  { HbError::BootUkiDigestMismatch, "HB-BOOT-02", "Подпись верна, дайджест UKI не совпадает с манифестом" },
+  { HbError::BootUkiDigestMismatch, "HB-BOOT-02", "Проверка загрузочного образа UKI не пройдена" },
   { HbError::BootRecordsMismatch, "HB-BOOT-03", "MBR/GPT не совпадают с выпуском" },
   { HbError::BootEspMismatch, "HB-BOOT-04", "Состав, атрибуты или содержимое ESP не совпадают с разрешающим перечнем" },
   { HbError::BootUkiMissing, "HB-BOOT-05", "UKI отсутствует или управление вернулось после StartImage" },
@@ -146,4 +146,22 @@ extern "C" const char *HbErrorTextByCode(const char *code)
   }
   hb::gUnknownText[out] = '\0';
   return hb::gUnknownText;
+}
+
+// HB-BOOT-02 объединяет отказы Security2 и M6. Уточняем только известный
+// результат проверки, не приписывая подписи успех (.ledger/firmware.md).
+extern "C" const char* HbHaltText(const char* code, const char* reason)
+{
+  if (code && reason && hb::SameText(code, "HB-BOOT-02")) {
+    if (hb::SameText(reason, "uki-signature")) {
+      return "Secure Boot не подтвердил подпись UKI";
+    }
+    if (hb::SameText(reason, "uki-digest")) {
+      return "Дайджест UKI не совпадает с манифестом";
+    }
+    if (hb::SameText(reason, "uki-unverified")) {
+      return "Нет подтверждения проверки UKI модулем M6";
+    }
+  }
+  return HbErrorTextByCode(code);
 }

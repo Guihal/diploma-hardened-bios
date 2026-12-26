@@ -5,6 +5,11 @@
 
 namespace hb {
 
+inline AuthStatus AuthResult(const HbResult<void>& result, AuthStatus success = AuthStatus::Success)
+{
+  return result ? success : AuthFailure(result.Error());
+}
+
 inline void SecureWipe(void* data, std::size_t size)
 {
   volatile std::uint8_t* bytes = static_cast<volatile std::uint8_t*>(data);

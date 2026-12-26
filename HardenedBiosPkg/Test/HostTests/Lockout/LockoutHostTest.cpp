@@ -151,6 +151,10 @@ UefiTestMain (
   AddTestCase(BootSuite, "role switch retries", "Switch",
               BootLoginRetriesAfterRoleSwitch, NULL, NULL, NULL);
 
+  AddTestCase(AuthSuite, "TPM and measurement errors", "ServiceErrors", ServiceFailureCodes, NULL, NULL, NULL);
+  AddTestCase(AuthSuite, "setup requires complete input", "Setup", SetupRequiresCompleteInput, NULL, NULL, NULL);
+  AddTestCase(AuthSuite, "journal recovery gives no session", "Recovery", RecoveryIsNotLogin, NULL, NULL, NULL);
+  AddTestCase(AuthSuite, "reset counters only", "Counters", CounterResetPreservesPasswords, NULL, NULL, NULL);
   Status = RunAllTestSuites(Framework);
   FreeUnitTestFramework(Framework);
   return Status;

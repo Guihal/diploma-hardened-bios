@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "HbManifestFields.hpp"
+#include "HbCrypto.hpp"
 #include "../../../Modules/M9InventoryGuard/M9InventoryGuardCore.hpp"
 
 namespace {
@@ -51,6 +52,42 @@ hb::HardwareInventory Reference()
   return inventory;
 }
 
+// Один и тот же заводской номер в трёх форматах. Меняем только последний
+// символ, сохраняя инвентарь PCI и все данные на носителе.
+UNIT_TEST_STATUS EFIAPI SerialIdentity(UNIT_TEST_CONTEXT)
+{
+  using namespace hb;
+  constexpr char serial[] = "1234567890123456789A";
+  Sha256Digest expected {};
+  UT_ASSERT_TRUE(Sha256(serial, sizeof(serial) - 1, expected.bytes).IsOk());
+  constexpr DiskBusKind buses[] = {DiskBusKind::Ata, DiskBusKind::Nvme, DiskBusKind::Scsi};
+  for (auto bus : buses) {
+    std::uint8_t data[4096] {};
+    const bool ata = bus == DiskBusKind::Ata;
+    const bool scsi = bus == DiskBusKind::Scsi;
+    const std::size_t length = ata ? 512 : scsi ? 24 : 4096;
+    if (scsi) {
+      data[1] = 0x80;
+      data[3] = 20;
+    }
+    const std::size_t start = ata ? 20 : 4;
+    for (std::size_t i = 0; i < 20; ++i) data[start + (ata ? (i ^ 1) : i)] = serial[i];
+    auto reference = Reference();
+    auto& disk = reference.disks[0];
+    disk.busKind = bus;
+    UT_ASSERT_TRUE(m9::DecodeSerial(bus, data, length, disk.diskGuid));
+    UT_ASSERT_EQUAL(std::memcmp(disk.diskGuid.bytes, expected.bytes, 16), 0);
+    auto actual = reference;
+    data[start + (ata ? 18 : 19)] = 'B';
+    UT_ASSERT_TRUE(m9::DecodeSerial(bus, data, length, actual.disks[0].diskGuid));
+    UT_ASSERT_EQUAL(m9::CompareInventory(reference, actual), m9::InventoryAction::DenyDisk);
+    UT_ASSERT_FALSE(m9::DecodeSerial(bus, data, length - 1, disk.diskGuid));
+    std::memset(data + start, ' ', 20);
+    UT_ASSERT_FALSE(m9::DecodeSerial(bus, data, length, disk.diskGuid));
+  }
+  return UNIT_TEST_PASSED;
+}
+
 UNIT_TEST_STATUS EFIAPI AcceptsReference(UNIT_TEST_CONTEXT)
 {
   // T-HW-3: эталонный состав совпал с манифестом.
@@ -67,6 +104,20 @@ UNIT_TEST_STATUS EFIAPI AcceptsOrderIndependent(UNIT_TEST_CONTEXT)
   actual.pciDevices[0] = expected.pciDevices[1];
   actual.pciDevices[1] = expected.pciDevices[0];
   UT_ASSERT_EQUAL(hb::m9::CompareInventory(expected, actual), hb::m9::InventoryAction::Allow);
+  // Перестановка PCI и дисков не меняет байты, измеряемые в PCR 6.
+  auto canonical = expected;
+  canonical.diskCount = actual.diskCount = 2;
+  canonical.disks[1] = Disk(hb::DiskBusKind::Virtio, 0x1AF4, 0x1001, 0x80);
+  actual.disks[1] = canonical.disks[0];
+  actual.disks[0] = canonical.disks[1];
+  UT_ASSERT_TRUE(hb::m9::CanonicalizeInventory(canonical));
+  UT_ASSERT_TRUE(hb::m9::CanonicalizeInventory(actual));
+  UT_ASSERT_TRUE(std::memcmp(&actual, &canonical, sizeof(actual)) == 0);
+  actual.disks[0].diskGuid.bytes[0] ^= 1;
+  UT_ASSERT_TRUE(hb::m9::CanonicalizeInventory(actual));
+  UT_ASSERT_TRUE(std::memcmp(&actual, &canonical, sizeof(actual)) != 0);
+  actual.pciCount = hb::kMaxPciDevices + 1;
+  UT_ASSERT_FALSE(hb::m9::CanonicalizeInventory(actual));
   return UNIT_TEST_PASSED;
 }
 

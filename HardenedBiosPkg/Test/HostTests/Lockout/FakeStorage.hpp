@@ -63,9 +63,28 @@ class FakeVault final : public IAuthVault {
     return HbResult<void>::Ok();
   }
 
-  HbResult<void> ClearVerifier(AuthRole role) override
+  HbResult<void> ResetCounters() override
   {
-    records[Index(role)] = Record {};
+    counts[0] = counts[1] = 0;
+    return HbResult<void>::Ok();
+  }
+
+  HbResult<bool> Ready() override
+  {
+    return HbResult<bool>::Ok(records[0].defined && records[1].defined);
+  }
+
+  bool failReplace = false;
+
+  HbResult<void> ReplaceRoles(const AuthVerifier (*pair)[2]) override
+  {
+    if (failReplace) return HbResult<void>::Fail(HbError::TpmUnavailable);
+    for (int i = 0; i < 2; ++i) {
+      counts[i] = 0;
+      records[i] = Record {};
+      if (pair) WriteVerifier(i ? AuthRole::SecurityAdmin : AuthRole::User,
+                              (*pair)[i].salt, (*pair)[i].verifier);
+    }
     return HbResult<void>::Ok();
   }
 

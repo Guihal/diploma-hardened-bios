@@ -53,6 +53,36 @@ class NvRingStore final : public IJournalNv {
     return EFI_ERROR(status) ? HbResult<void>::Fail(HbError::JournalCorrupt) : HbResult<void>::Ok();
   }
 
+  // Архивируем исходные байты, включая повреждённый заголовок.
+  // Если место закончилось или копия не читается, якорь остаётся прежним.
+  HbResult<void> ArchiveRing() override
+  {
+    CHAR16 name[] = { 'H','b','J','o','u','r','n','a','l','B','a','c','k','u','p',0 };
+    UINTN size = 0;
+    UINT32 attributes = 0;
+    EFI_STATUS status = gRT->GetVariable(mJournalVariableName, &guid_, &attributes, &size, nullptr);
+    if (status == EFI_NOT_FOUND) {
+      return HbResult<void>::Ok();
+    }
+    constexpr UINT32 flags = EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS;
+    if (status != EFI_BUFFER_TOO_SMALL || !size || size > kJournalRingSize || attributes != flags) {
+      return HbResult<void>::Fail(HbError::JournalCorrupt);
+    }
+    auto* data = static_cast<UINT8*>(AllocatePool(size * 2));
+    if (!data) {
+      return HbResult<void>::Fail(HbError::JournalCorrupt);
+    }
+    UINTN length = size;
+    const bool saved =
+        !EFI_ERROR(gRT->GetVariable(mJournalVariableName, &guid_, &attributes, &length, data)) &&
+        length == size && attributes == flags &&
+        !EFI_ERROR(gRT->SetVariable(name, &guid_, flags, size, data)) &&
+        !EFI_ERROR(gRT->GetVariable(name, &guid_, &attributes, &length, data + size)) &&
+        length == size && attributes == flags && CompareMem(data, data + size, size) == 0;
+    FreePool(data);
+    return saved ? HbResult<void>::Ok() : HbResult<void>::Fail(HbError::JournalCorrupt);
+  }
+
   HbResult<void> WriteExport(const std::uint8_t* ring, std::size_t size) override
   {
     // Копия текущего запуска: прежняя копия другого размера/атрибутов удаляется.

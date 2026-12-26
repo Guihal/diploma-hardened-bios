@@ -25,7 +25,7 @@ AuthStatus AuthCore::Initialize() noexcept
   for (AuthRole role : { AuthRole::User, AuthRole::SecurityAdmin }) {
     HbResult<void> prepared = vault_.Prepare(role);
     if (!prepared) {
-      return AuthStatus::StorageCorrupt;
+      return AuthFailure(prepared.Error());
     }
   }
   return AuthStatus::Success;
@@ -50,7 +50,7 @@ HbResult<void> AuthCore::ReadVerifier(AuthRole role, bool& defined,
 {
   HbResult<void> read = vault_.ReadVerifier(role, defined, salt, verifier);
   if (!read) {
-    return HbResult<void>::Fail(HbError::AuthStorageCorrupt);
+    return read;
   }
   if (!defined) {
     return HbResult<void>::Ok();
@@ -85,7 +85,7 @@ HbResult<void> AuthCore::CheckReleaseSecret(const std::uint8_t* secret, std::siz
                                  policy.pbkdf2Iterations, computed, sizeof(computed));
   if (!derived) {
     SecureWipe(computed, sizeof(computed));
-    return HbResult<void>::Fail(HbError::TpmUnavailable);
+    return derived;
   }
   const bool equal = ConstTimeEqual(computed, reference.Value().verifier, sizeof(computed));
   SecureWipe(computed, sizeof(computed));

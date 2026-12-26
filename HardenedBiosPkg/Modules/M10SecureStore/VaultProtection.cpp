@@ -22,11 +22,30 @@ HbResult<void> SecureStore::ProtectLockoutOnce()
         GetU16(state.Value().data + 4) != kPlatformMarkerVersion) {
       return HbResult<void>::Fail(HbError::AuthStorageCorrupt);
     }
+    // После настройки отсутствие индекса нельзя маскировать Define().
+    // Исключение — новый индекс при переносе с прошлого выпуска.
+    for (std::size_t i = 0; i < kVaultIdCount; ++i) {
+      const auto id = VaultIdAt(i);
+      if (id == VaultId::AuthRoles && GetU16(state.Value().data + 6) == 0) {
+        auto prepared = Define(id);
+        if (!prepared) return prepared;
+        continue;
+      }
+      auto exists = tpm_.NvDefined(VaultNvIndex(id));
+      if (!exists || !exists.Value()) return HbResult<void>::Fail(HbError::AuthStorageCorrupt);
+    }
+    auto key = ReadRaw(VaultId::LockoutKey);
+    if (!key || !key.Value().defined) return HbResult<void>::Fail(HbError::AuthStorageCorrupt);
     // Маркер завершения: lockoutAuth уже задан, повторно не меняется.
     return HbResult<void>::Ok();
   }
 
   for (std::size_t i = 0; i < kVaultIdCount; ++i) {
+    // До фиксации PlatformState разрешён лишь подготовленный lockoutAuth.
+    if (VaultIdAt(i) != VaultId::LockoutKey) {
+      auto previous = ReadRaw(VaultIdAt(i));
+      if (!previous || previous.Value().defined) return HbResult<void>::Fail(HbError::AuthStorageCorrupt);
+    }
     HbResult<void> defined = Define(VaultIdAt(i));
     if (!defined) {
       return defined;

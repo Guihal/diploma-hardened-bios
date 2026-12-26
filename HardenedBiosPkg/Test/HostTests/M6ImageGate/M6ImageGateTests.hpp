@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "HbManifestFields.hpp"
+#include "HbUkiLoad.hpp"
 #include "../../../Modules/M6ImageGate/M6ImageGateCore.hpp"
 
 namespace {
@@ -17,6 +18,22 @@ hb::DigestTriple Triple(std::uint8_t sha256, std::uint8_t sha512, std::uint8_t s
   std::memset(digest.sha512.bytes, sha512, sizeof(digest.sha512.bytes));
   std::memset(digest.streebog256.bytes, streebog, sizeof(digest.streebog256.bytes));
   return digest;
+}
+
+UNIT_TEST_STATUS EFIAPI MatchesOnlyPendingLoad(UNIT_TEST_CONTEXT)
+{
+  UINT8 original[2] = {};
+  UINT8 copy[2] = {};
+  EFI_DEVICE_PATH_PROTOCOL path {};
+  EFI_DEVICE_PATH_PROTOCOL other {};
+  hb::UkiLoad pending {original, sizeof(original), &path, false};
+  UT_ASSERT_TRUE(pending.Matches(original, sizeof(original), &path));
+  UT_ASSERT_FALSE(pending.Matches(copy, sizeof(copy), &path));
+  UT_ASSERT_FALSE(pending.Matches(original, 1, &path));
+  UT_ASSERT_FALSE(pending.Matches(original, sizeof(original), &other));
+  pending.verified = true;
+  UT_ASSERT_FALSE(pending.Matches(original, sizeof(original), &path));
+  return UNIT_TEST_PASSED;
 }
 
 UNIT_TEST_STATUS EFIAPI AcceptsFirmwareVolume(UNIT_TEST_CONTEXT)

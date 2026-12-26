@@ -120,11 +120,17 @@ HbError VerifyDisk(EFI_BLOCK_IO_PROTOCOL* disk, const ManifestReader& manifest,
   DigestTriple digest {};
   error = HashTriple(sector0, kSectorSize, digest);
   if (error != HbError::None || !bootguard::DigestMatches(manifest.DiskSector0Digest(), digest)) {
+    if (error == HbError::None) {
+      audit::Mismatch(HbEventCode::IntegrityGptMismatch, "MBR", manifest.DiskSector0Digest(), digest);
+    }
     return HbError::BootRecordsMismatch;
   }
   DEBUG((DEBUG_INFO, "M5: защитный MBR совпадает с выпуском\n"));
   error = HashTriple(primaryBytesBuffer, primaryBytes, digest);
   if (error != HbError::None || !bootguard::DigestMatches(manifest.DiskGptDigest(), digest)) {
+    if (error == HbError::None) {
+      audit::Mismatch(HbEventCode::IntegrityGptMismatch, "GPT", manifest.DiskGptDigest(), digest);
+    }
     return HbError::BootRecordsMismatch;
   }
   DEBUG((DEBUG_INFO, "M5: основная копия GPT совпадает с выпуском\n"));
@@ -249,6 +255,12 @@ HbError ReadEspRange(EFI_BLOCK_IO_PROTOCOL* disk, std::uint64_t& espFirst,
 
 void Halt(UINT8 post, HbError error, const char* reason)
 {
+  if (post == kPostBootMedia) {
+    audit::Failure(error == HbError::BootRecordsMismatch ? HbEventCode::IntegrityGptMismatch
+                                                       : HbEventCode::IntegrityEspMismatch, error);
+  } else if (post == HB_POST_INVENTORY) {
+    audit::Failure(HbEventCode::HardwareDeviceChanged, error);
+  }
   HbTcgHalt(post, HbErrorCode(error), reason);
   for (;;) {
     CpuDeadLoop();
@@ -299,9 +311,7 @@ EFI_STATUS CheckBootMedia(Context& context)
   const EFI_STATUS status = gBS->LocateHandleBuffer(ByProtocol, &gEfiSimpleFileSystemProtocolGuid,
                                                    nullptr, &count, &handles);
   if (EFI_ERROR(status) || count == 0) {
-    // Носителя ещё нет: загрузочный путь откажет после входа (HB-BOOT-05).
-    DEBUG((DEBUG_INFO, "M5: нет ESP/носителя, проверка носителя пропущена\n"));
-    return EFI_SUCCESS;
+    Halt(kPostBootMedia, HbError::BootDeviceUnavailable, "no-esp");
   }
 
   EFI_FILE_PROTOCOL* candidateRoot = nullptr;

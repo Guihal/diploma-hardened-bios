@@ -60,7 +60,7 @@ bool AnyKeyPresent(const SecureBootPolicyInput& input)
 
 } // namespace
 
-HbResult<PolicyAction> VerifySecureBootPolicy(const SecureBootPolicyInput& input)
+HbResult<PolicyAction> VerifySecureBootPolicy(const SecureBootPolicyInput& input, bool service)
 {
   bool setupMode = true;
   bool secureBoot = false;
@@ -108,6 +108,9 @@ HbResult<PolicyAction> VerifySecureBootPolicy(const SecureBootPolicyInput& input
   // Глава 2, §2.3.1: готовые ключи без отметки в M10 не подтверждают
   // первичную настройку. Завершение допустимо лишь после всех сверок.
   if (input.enrollPhase == KeyEnrollPhase::Absent) {
+    if (service && !input.roleVerifiersDefined) {
+      return HbResult<PolicyAction>::Ok(PolicyAction::RecoverEnrollment);
+    }
     return HbResult<PolicyAction>::Fail(HbError::NvramSecureBootDisabled);
   }
   return HbResult<PolicyAction>::Ok(input.enrollPhase == KeyEnrollPhase::Started

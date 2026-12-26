@@ -16,6 +16,7 @@
   ENTRY_POINT    = M5BootGuardEntry
 
 [Sources]
+  ../../Library/HbJournalCore/JournalFields.cpp
   BootGuardCore.hpp
   BootGuardCore.cpp
   BootGuardInternal.hpp

@@ -40,6 +40,7 @@ UefiTestMain(
     return status;
   }
 
+  AddTestCase(gateSuite, "M5 single load only", "m6-load", MatchesOnlyPendingLoad, NULL, NULL, NULL);
   AddTestCase(gateSuite, "Firmware volume image allowed", "m6-fv", AcceptsFirmwareVolume, NULL, NULL, NULL);
   AddTestCase(gateSuite, "Non-image allowed", "m6-none", AcceptsNonImage, NULL, NULL, NULL);
   AddTestCase(gateSuite, "Matching UKI allowed", "m6-ok", AcceptsMatchingUki, NULL, NULL, NULL);

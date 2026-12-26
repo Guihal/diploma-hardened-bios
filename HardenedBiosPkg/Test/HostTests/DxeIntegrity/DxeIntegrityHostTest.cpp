@@ -60,6 +60,8 @@ UefiTestMain(
   AddTestCase(dxeSuite, "Junk in free tail", "dxe-tail", RejectsJunkInFreeTail, NULL, NULL, NULL);
   AddTestCase(dxeSuite, "Changed body byte", "dxe-body", RejectsChangedBodyByte, NULL, NULL, NULL);
   AddTestCase(dxeSuite, "Each wrong digest", "dxe-digests", RejectsEachWrongDigest, NULL, NULL, NULL);
+  AddTestCase(dxeSuite, "Changed alignment", "dxe-padding", RejectsChangedPadding, NULL, NULL, NULL);
+  AddTestCase(dxeSuite, "Map capacity", "dxe-capacity", ChecksMapCapacity, NULL, NULL, NULL);
   AddTestCase(dxeSuite, "Changed header byte", "dxe-header", RejectsChangedHeaderByte, NULL, NULL, NULL);
 
   AddTestCase(policySuite, "Complete once after full policy verification", "nvr-complete",

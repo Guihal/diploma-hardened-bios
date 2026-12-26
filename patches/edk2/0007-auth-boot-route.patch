@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..1111111
 --- /dev/null
 +++ b/OvmfPkg/Include/Protocol/HbAuthBoot.h
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,25 @@
 +// SPDX-License-Identifier: BSD-2-Clause-Patent
 +//
 +// Auth boot M3: M3AuthProviderDxe устанавливает протокол при входе.
@@ -27,6 +27,7 @@ index 0000000..1111111
 +  UINT64               Signature;
 +  VOID                 *Service;
 +  HB_AUTH_BOOT_LOGIN   BootLogin;
++  HB_AUTH_BOOT_LOGIN   AuthorizeJournalRecovery;
 +} HB_AUTH_BOOT;
 diff --git a/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c b/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c
 --- a/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c
@@ -57,7 +58,7 @@ diff --git a/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c b/OvmfPkg/Libr
 +
 +      AuthStatus = gBS->LocateProtocol (&AuthGuid, NULL, (VOID **)&Auth);
 +      if (!EFI_ERROR (AuthStatus) && ((Auth == NULL) || (Auth->BootLogin == NULL) ||
-+                                     (Auth->Service == NULL))) {
++                                     (Auth->Signature != HB_AUTH_BOOT_SIGNATURE) || (Auth->Service == NULL))) {
 +        AuthStatus = EFI_LOAD_ERROR;
 +      }
 +      if (EFI_ERROR (AuthStatus)) {

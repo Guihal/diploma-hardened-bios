@@ -33,177 +33,41 @@ extern "C" {
 
 using namespace hb;
 
+#include "JournalStorageFixture.hpp"
+#include "JournalFixture.hpp"
+
 namespace {
-
-constexpr std::uint8_t kTimeByte = 0x42;
-
-JournalTime ValidTime()
+UNIT_TEST_STATUS EFIAPI RecoveryEpoch(UNIT_TEST_CONTEXT)
 {
-  JournalTime time = {};
-  time.year = 2026;
-  time.month = 12;
-  time.day = 19;
-  time.hour = 10;
-  time.minute = 30;
-  time.second = 15;
-  return time;
-}
-
-JournalEvent MakeEvent(std::uint16_t code = 0x0203)
-{
-  JournalEvent event;
-  event.code = code;
-  event.subject = JournalSubject::Administrator;
-  event.time = ValidTime();
-  event.timeValid = true;
-  return event;
-}
-
-class FakeNv final : public IJournalNv {
- public:
-  bool hasRing = false;
-  bool failReads = false;
-  bool failNextWrite = false;
-  int writes = 0;
-  int exports = 0;
-  std::uint8_t ring[kJournalRingSize] = {};
-  std::uint8_t exported[kJournalRingSize] = {};
-
-  HbResult<void> ReadRing(std::uint8_t* data, std::size_t size) override
-  {
-    if (failReads || size != sizeof(ring)) {
-      return HbResult<void>::Fail(HbError::TpmUnavailable);
-    }
-    if (!hasRing) {
-      InitializeJournalRing(data);
-    } else {
-      for (std::size_t i = 0; i < size; ++i) {
-        data[i] = ring[i];
-      }
-    }
-    return HbResult<void>::Ok();
-  }
-
-  HbResult<void> WriteRing(const std::uint8_t* data, std::size_t size) override
-  {
-    if (failNextWrite) {
-      failNextWrite = false;
-      return HbResult<void>::Fail(HbError::JournalCorrupt);
-    }
-    if (size != sizeof(ring)) {
-      return HbResult<void>::Fail(HbError::InvalidArgument);
-    }
-    for (std::size_t i = 0; i < size; ++i) {
-      ring[i] = data[i];
-    }
-    hasRing = true;
-    ++writes;
-    return HbResult<void>::Ok();
-  }
-
-  HbResult<void> WriteExport(const std::uint8_t* data, std::size_t size) override
-  {
-    if (size != sizeof(exported)) {
-      return HbResult<void>::Fail(HbError::InvalidArgument);
-    }
-    for (std::size_t i = 0; i < size; ++i) {
-      exported[i] = data[i];
-    }
-    ++exports;
-    return HbResult<void>::Ok();
-  }
-};
-
-class FakeSnapshotStore final : public IJournalSnapshotStore {
- public:
-  bool defined = false;
-  bool failReads = false;
-  bool failNextWrite = false;
-  int writes = 0;
-  JournalSnapshot value = {};
-
-  HbResult<void> Read(bool& isDefined, JournalSnapshot& snapshot) override
-  {
-    if (failReads) {
-      return HbResult<void>::Fail(HbError::TpmUnavailable);
-    }
-    isDefined = defined;
-    snapshot = value;
-    return HbResult<void>::Ok();
-  }
-
-  HbResult<void> Write(const JournalSnapshot& snapshot) override
-  {
-    if (failNextWrite) {
-      failNextWrite = false;
-      return HbResult<void>::Fail(HbError::TpmUnavailable);
-    }
-    value = snapshot;
-    defined = true;
-    ++writes;
-    return HbResult<void>::Ok();
-  }
-};
-
-class FakeEntropy final : public IJournalEntropy {
- public:
-  int calls = 0;
-  HbResult<void> FillEpoch(std::uint8_t (&epoch)[kJournalEpochSize]) override
-  {
-    ++calls;
-    for (std::size_t i = 0; i < kJournalEpochSize; ++i) {
-      epoch[i] = static_cast<std::uint8_t>(0xE0 + i);
-    }
-    return HbResult<void>::Ok();
-  }
-};
-
-class FakeMeasurement final : public IJournalMeasurement {
- public:
-  bool failNext = false;
-  bool checkFails = false;
-  int measures = 0;
-  int checks = 0;
-  std::uint64_t lastSeq = 0;
-
-  HbResult<void> Measure(std::uint64_t seq, const std::uint8_t* slot) override
-  {
-    (void)slot;
-    if (failNext) {
-      failNext = false;
-      return HbResult<void>::Fail(HbError::TpmEventLogIncomplete);
-    }
-    lastSeq = seq;
-    ++measures;
-    return HbResult<void>::Ok();
-  }
-
-  HbResult<void> CheckComplete() override
-  {
-    ++checks;
-    return checkFails ? HbResult<void>::Fail(HbError::TpmEventLogIncomplete)
-                      : HbResult<void>::Ok();
-  }
-};
-
-struct Fixture {
-  FakeNv nv;
-  FakeSnapshotStore snapshots;
-  FakeEntropy entropy;
-  FakeMeasurement measurement;
-  JournalCore core;
-
-  Fixture() : core(nv, snapshots, entropy, measurement) {}
-};
-
-bool Equal(const std::uint8_t* left, const std::uint8_t* right, std::size_t size)
-{
-  for (std::size_t i = 0; i < size; ++i) {
-    if (left[i] != right[i]) {
-      return false;
-    }
-  }
-  return true;
+  Fixture fixture;
+  JournalEvent start = MakeEvent(static_cast<std::uint16_t>(HbEventCode::SecurityJournalEpochStarted));
+  start.subject = JournalSubject::ReleaseSecret;
+  UT_ASSERT_TRUE(fixture.core.Append(MakeEvent()).IsOk());
+  UT_ASSERT_TRUE(fixture.core.Append(MakeEvent()).IsOk());
+  UT_ASSERT_FALSE(fixture.core.StartNewEpoch(start).IsOk());
+  fixture.nv.ring[kJournalRingHeaderSize] ^= 1;
+  UT_ASSERT_FALSE(fixture.core.Verify().IsOk());
+  UT_ASSERT_FALSE(fixture.core.StartNewEpoch(MakeEvent()).IsOk());
+  fixture.nv.archiveFailure = true;
+  UT_ASSERT_FALSE(fixture.core.StartNewEpoch(start).IsOk());
+  UT_ASSERT_EQUAL(fixture.snapshots.writes, 2);
+  fixture.nv.archiveFailure = false;
+  const auto previous = fixture.snapshots.value;
+  UT_ASSERT_TRUE(fixture.core.StartNewEpoch(start).IsOk());
+  UT_ASSERT_EQUAL(fixture.measurement.measures, 3);
+  UT_ASSERT_EQUAL(fixture.core.Snapshot().seq, 0);
+  UT_ASSERT_FALSE(Equal(fixture.snapshots.value.epoch, previous.epoch, kJournalEpochSize));
+  UT_ASSERT_TRUE(fixture.nv.archive[kJournalRingHeaderSize] != previous.lastSlot[0]);
+  UT_ASSERT_TRUE(JournalSlotErased(fixture.nv.ring + kJournalRingHeaderSize + kJournalSlotSize));
+  DecodedJournalSlot first;
+  UT_ASSERT_TRUE(DecodeJournalSlot(fixture.snapshots.value.lastSlot, first).IsOk());
+  UT_ASSERT_EQUAL(first.code, start.code);
+  UT_ASSERT_EQUAL(first.subject, JournalSubject::ReleaseSecret);
+  // Сбой после фиксации снимка и до замены кольца.
+  CopyJournalBytes(fixture.nv.ring, fixture.nv.archive, kJournalRingSize);
+  UT_ASSERT_TRUE(fixture.core.Verify().IsOk());
+  UT_ASSERT_TRUE(JournalSlotErased(fixture.nv.ring + kJournalRingHeaderSize + kJournalSlotSize));
+  return UNIT_TEST_PASSED;
 }
 
 UNIT_TEST_STATUS
@@ -598,6 +462,7 @@ UefiTestMain (
   AddTestCase(FormatSuite, "slot round-trip", "SlotRoundTrip", SlotRoundTrip, NULL, NULL, NULL);
   AddTestCase(FormatSuite, "slot rejects corruption", "SlotCorrupt", SlotRejectsCorruption, NULL, NULL, NULL);
   AddTestCase(FormatSuite, "snapshot round-trip and bounds", "Snapshot", SnapshotRoundTripAndBounds, NULL, NULL, NULL);
+  AddTestCase(RecoverySuite, "archive before epoch switch", "Epoch", RecoveryEpoch, NULL, NULL, NULL);
   AddTestCase(RecoverySuite, "first append creates epoch", "FirstAppend", FirstAppendCreatesEpoch, NULL, NULL, NULL);
   AddTestCase(RecoverySuite, "last slot from TPM", "LastSlot", LastSlotIsRecoveredFromTpm, NULL, NULL, NULL);
   AddTestCase(RecoverySuite, "earlier corruption is not trusted", "EarlierSlot", EarlierSlotCorruptionIsNotTrusted, NULL, NULL, NULL);

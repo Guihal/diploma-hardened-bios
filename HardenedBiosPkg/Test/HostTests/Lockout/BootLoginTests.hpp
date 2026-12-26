@@ -35,7 +35,6 @@ BootLoginRetriesAfterWrongPassword(IN UNIT_TEST_CONTEXT Context)
   UT_ASSERT_EQUAL((int)fixture.core.BootLogin(), (int)AuthStatus::Success);
   UT_ASSERT_EQUAL((int)fixture.io.next, 2);
   UT_ASSERT_TRUE(fixture.io.loginMode);
-  UT_ASSERT_TRUE(fixture.io.lockdownMode);
   UT_ASSERT_EQUAL((int)fixture.vault.counts[0], 0u);
   return UNIT_TEST_PASSED;
 }
@@ -67,7 +66,7 @@ BootLoginRefusesUnprovisioned(IN UNIT_TEST_CONTEXT Context)
   Fixture fixture;
   fixture.io.inputs.push_back(FakeIo::Input { kUserPassword, AuthStatus::Success });
   UT_ASSERT_EQUAL((int)fixture.core.BootLogin(), (int)AuthStatus::NotProvisioned);
-  UT_ASSERT_EQUAL((int)fixture.io.next, 1);
+  UT_ASSERT_EQUAL((int)fixture.io.next, 0);
   return UNIT_TEST_PASSED;
 }
 
@@ -91,7 +90,7 @@ BootLoginUsesSelectedRole(IN UNIT_TEST_CONTEXT Context)
   (void)Context;
   Fixture fixture;
   UT_ASSERT_EQUAL((int)fixture.Provision(), (int)AuthStatus::Success);
-  // Tab под Lockdown переключает роль в консоли: ядро входа берёт её оттуда.
+  // Tab переключает роль в консоли: ядро входа берёт её оттуда.
   fixture.io.active = AuthRole::SecurityAdmin;
   fixture.io.inputs.push_back(FakeIo::Input { kAdminPassword, AuthStatus::Success });
   UT_ASSERT_EQUAL((int)fixture.core.BootLogin(), (int)AuthStatus::Success);

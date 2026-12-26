@@ -12,10 +12,10 @@
 namespace hb {
 
 inline constexpr std::uint32_t kManifestMagic = 0x464D4248u; // 'H','B','M','F' в little-endian
-inline constexpr std::uint16_t kManifestAbiVersion = 2;
+inline constexpr std::uint16_t kManifestAbiVersion = 3;
 
 inline constexpr std::size_t kMaxManifestPath = 256;
-inline constexpr std::size_t kMaxDxeRanges = 128;
+inline constexpr std::size_t kMaxDxeRanges = 256;
 inline constexpr std::size_t kMaxEspEntries = 32;
 inline constexpr std::size_t kMaxPciDevices = 32;
 inline constexpr std::size_t kMaxDisks = 8;
@@ -139,7 +139,9 @@ struct DiskId {
   std::uint16_t deviceId;
   std::uint16_t subsystemVendorId;
   std::uint16_t subsystemDeviceId;
-  Guid diskGuid;                  // GPT DiskGUID (LBA 1)
+  // ABI 2, общий слот идентичности. Virtio: DiskGUID GPT. ATA/NVMe/SCSI:
+  // первые 16 байт SHA-256 заводского серийного номера (serialHash).
+  Guid diskGuid;
 };
 
 struct HardwareInventory {

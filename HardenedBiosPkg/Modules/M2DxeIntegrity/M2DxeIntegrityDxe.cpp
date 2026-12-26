@@ -32,12 +32,15 @@ extern "C" {
 #include <Library/UefiRuntimeServicesTableLib.h>
 #include <Protocol/Tcg2Protocol.h>
 #include <Protocol/HbBdsGuard.h>
+#include <Protocol/HbAuthBoot.h>
 }
 
 #include "DxeIntegrityCore.hpp"
 
 #include "../../Library/HbSecManifestCheck/HbSecCheckCore.hpp"
 #include <HbCrypto.hpp>
+#include <HbJournalDxe.hpp>
+#include <HbJournalManagement.hpp>
 #include <HbErrors.hpp>
 #include <HbSecureStore.hpp>
 #include <HbTcg.hpp>
@@ -176,28 +179,6 @@ bool ReadPlatformState(hb::ISecureStore*& owner, hb::KeyEnrollPhase& phase, bool
 
 // --- Входы проверок --------------------------------------------------------
 
-bool OpenManifest(hb::ManifestReader& reader)
-{
-  const UINTN base = FixedPcdGet32(PcdOvmfFdBaseAddress);
-  const UINTN total = FixedPcdGet32(PcdOvmfFirmwareFdSize);
-  const UINTN offset = FixedPcdGet32(PcdHbSecFvOffset);
-  const UINTN size = FixedPcdGet32(PcdHbSecFvSize);
-  if (base == 0 || offset >= total || size == 0 || size > total - offset) {
-    return false;
-  }
-  const auto location =
-      hb::LocateSecManifest(reinterpret_cast<const std::uint8_t*>(base + offset), size);
-  if (!location) {
-    return false;
-  }
-  const auto opened = hb::ManifestReader::Open(location.Value().data, location.Value().size);
-  if (!opened) {
-    return false;
-  }
-  reader = opened.Value();
-  return true;
-}
-
 bool ReadDxeFv(const hb::ManifestReader& manifest, hb::DxeFvInput& input,
                hb::RangeDigest* ranges, std::size_t capacity)
 {
@@ -228,10 +209,76 @@ bool ReadDxeFv(const hb::ManifestReader& manifest, hb::DxeFvInput& input,
   return true;
 }
 
-void VerifyAll()
+[[noreturn]] void PolicyHalt(hb::HbError error)
+{
+  auto* journal = hb::audit::Locate();
+  if (journal && journal->Verify()) {
+    hb::audit::Failure(hb::HbEventCode::IntegrityNvramMismatch, error);
+  }
+  Halt(error);
+}
+
+void CompleteEnrollment(hb::ISecureStore& store)
+{
+  std::uint8_t bytes[hb::kKeyEnrollPhaseSize];
+  hb::m11::EncodePhase(hb::m11::kPhaseCompletedValue, bytes);
+  const auto written = store.Write(hb::VaultId::KeyEnrollPhase, bytes, sizeof(bytes));
+  if (!written) {
+    Halt(written.Error());
+  }
+  hb::m11::AppendJournalEvent(hb::HbEventCode::SecurityKeyEnrollCompleted, "M2");
+}
+
+bool AuthorizeRecovery()
+{
+  EFI_GUID guid = HB_AUTH_BOOT_GUID;
+  HB_AUTH_BOOT* service = nullptr;
+  return !EFI_ERROR(gBS->LocateProtocol(&guid, nullptr, reinterpret_cast<VOID**>(&service))) &&
+         service && service->Signature == HB_AUTH_BOOT_SIGNATURE && service->AuthorizeJournalRecovery &&
+         service->Service && service->AuthorizeJournalRecovery(service->Service);
+}
+
+void VerifyJournal(hb::ISecureStore& store, hb::PolicyAction action, bool interactive)
+{
+  using namespace hb;
+  auto* journal = audit::Locate();
+  if (!journal) {
+    audit::Stop(HbError::JournalCorrupt);
+  }
+  const auto verified = journal->Verify();
+  const bool rebind = action == PolicyAction::RecoverEnrollment;
+  if (!rebind && verified) {
+    return;
+  }
+  const auto reason = verified ? HbError::TpmAnchorMismatch : verified.Error();
+  DEBUG((DEBUG_ERROR, "M2: journal recovery code=%a\n", HbErrorCode(reason)));
+  if (!interactive || (reason != HbError::JournalCorrupt && reason != HbError::TpmAnchorMismatch) ||
+      !AuthorizeRecovery()) {
+    audit::Stop(reason);
+  }
+
+  auto event = audit::Event(HbEventCode::SecurityJournalEpochStarted);
+  event.subject = JournalSubject::ReleaseSecret;
+  if (!AddManagementFields(event, "M7", 0)) {
+    audit::Stop(HbError::JournalCorrupt);
+  }
+  audit::Field(event, JournalFieldTag::ResourceName, HbErrorCode(reason), AsciiStrLen(HbErrorCode(reason)));
+  const auto recovered = verified ? journal->Append(event) : journal->StartNewEpoch(event);
+  if (!recovered) {
+    audit::Stop(recovered.Error());
+  }
+  if (rebind) {
+    CompleteEnrollment(store);
+  }
+  DEBUG((DEBUG_INFO, "M7: journal event=0x0407 PCR6 TCG-OK, reset\n"));
+  gRT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, nullptr);
+  audit::Stop(HbError::JournalCorrupt);
+}
+
+void VerifyAll(bool interactive)
 {
   hb::ManifestReader manifest;
-  if (!OpenManifest(manifest)) {
+  if (!hb::OpenPlatformManifest(manifest)) {
     Halt(hb::HbError::SecManifestInvalid);
   }
 
@@ -250,6 +297,8 @@ void VerifyAll()
   if (!dxeResult) {
     Halt(dxeResult.Error());
   }
+  DEBUG((DEBUG_INFO, "M2: DXE FV verified\n"));
+  hb::m11::CheckEnrollmentResult();
 
   hb::KeyEnrollPhase phase = hb::KeyEnrollPhase::Absent;
   bool roleVerifiersDefined = false;
@@ -279,26 +328,26 @@ void VerifyAll()
       !ReadKey((const CHAR16*)L"db", gEfiImageSecurityDatabaseGuid, db, policy.db) ||
       !ReadKey((const CHAR16*)L"dbt", gEfiImageSecurityDatabaseGuid, dbt, policy.dbt) ||
       !ReadKey((const CHAR16*)L"dbx", gEfiImageSecurityDatabaseGuid, dbx, policy.dbx)) {
-    Halt(hb::HbError::NvramSecureBootDisabled);
+    PolicyHalt(hb::HbError::NvramSecureBootDisabled);
   }
 
-  const auto policyResult = hb::VerifySecureBootPolicy(policy);
+  const auto policyResult = hb::VerifySecureBootPolicy(policy, interactive);
   if (!policyResult) {
-    Halt(policyResult.Error());
+    PolicyHalt(policyResult.Error());
   }
   // На ReadyToBoot фаза перечитывается из M10. Подтверждённое зачисление
   // повторно не записывается и не измеряется (глава 2, §2.3.1).
   if (policyResult.Value() == hb::PolicyAction::ContinueEnrollment) {
-    Halt(hb::HbError::NvramSecureBootDisabled);
+    PolicyHalt(hb::HbError::NvramSecureBootDisabled);
   }
+  VerifyJournal(*store, policyResult.Value(), interactive);
   if (policyResult.Value() == hb::PolicyAction::CompleteEnrollment) {
-    std::uint8_t bytes[hb::kKeyEnrollPhaseSize];
-    hb::m11::EncodePhase(hb::m11::kPhaseCompletedValue, bytes);
-    const auto written = store->Write(hb::VaultId::KeyEnrollPhase, bytes, sizeof(bytes));
-    if (!written) {
-      Halt(written.Error());
-    }
-    hb::m11::AppendJournalEvent(hb::HbEventCode::SecurityKeyEnrollCompleted, "M2");
+    CompleteEnrollment(*store);
+  }
+  if (interactive) {
+    hb::audit::Boot(hb::HbEventCode::BootStageSecOk);
+    hb::audit::Boot(hb::HbEventCode::BootStagePeiOk);
+    hb::audit::Boot(hb::HbEventCode::BootStageDxeOk);
   }
   DEBUG((DEBUG_INFO, "M2: DXE FV и политика NVRAM совпадают с выпуском\n"));
 }
@@ -311,7 +360,7 @@ VOID EFIAPI OnReadyToBoot(IN EFI_EVENT Event, IN VOID* Context)
   // между AfterConsole и ReadyToBoot получают ту же проверку. Повторный вызов
   // идемпотентен при подтверждённой фазе, первый отказ останавливает загрузку.
   DEBUG((DEBUG_INFO, "M2: повторная проверка на ReadyToBoot (страховка)\n"));
-  VerifyAll();
+  VerifyAll(false);
 }
 
 // Точка входа для BDS-guard: PlatformBootManagerAfterConsole вызывает её
@@ -319,7 +368,7 @@ VOID EFIAPI OnReadyToBoot(IN EFI_EVENT Event, IN VOID* Context)
 // поэтому успешный возврат означает, что обе проверки пройдены.
 EFI_STATUS EFIAPI RunM2Integrity(VOID)
 {
-  VerifyAll();
+  VerifyAll(true);
   return EFI_SUCCESS;
 }
 

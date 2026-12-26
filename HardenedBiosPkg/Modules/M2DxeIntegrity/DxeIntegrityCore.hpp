@@ -58,7 +58,7 @@ enum class FlagState : std::uint8_t {
 /// Фаза зачисления ключей (M10 VaultId::KeyEnrollPhase).
 using KeyEnrollPhase = m11::Phase;
 
-enum class PolicyAction { ContinueEnrollment, CompleteEnrollment, Operating };
+enum class PolicyAction { ContinueEnrollment, CompleteEnrollment, RecoverEnrollment, Operating };
 
 struct KeyValueView {
   const std::uint8_t* data = nullptr;
@@ -86,6 +86,6 @@ struct SecureBootPolicyInput {
 /// (SetupMode=1, SecureBoot=0, карта ключей ещё не сверяется).
 /// Отказы в порядке приоритета: NvramSetupModeRollback, NvramCustomMode,
 /// NvramSecureBootDisabled, NvramKeysMismatch, NvramDbxMismatch.
-HbResult<PolicyAction> VerifySecureBootPolicy(const SecureBootPolicyInput& input);
+HbResult<PolicyAction> VerifySecureBootPolicy(const SecureBootPolicyInput& input, bool service = false);
 
 } // namespace hb

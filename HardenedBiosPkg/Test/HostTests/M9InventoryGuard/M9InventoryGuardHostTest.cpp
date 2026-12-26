@@ -50,6 +50,7 @@ UefiTestMain (
   AddTestCase (inventorySuite, "PCI device added denied", "m9-pci-added", RejectsPciAdded, NULL, NULL, NULL);
   AddTestCase (inventorySuite, "PCI device removed denied", "m9-pci-removed", RejectsPciRemoved, NULL, NULL, NULL);
   AddTestCase (inventorySuite, "PCI count mismatch denied", "m9-pci-count", RejectsPciCountMismatch, NULL, NULL, NULL);
+  AddTestCase (inventorySuite, "ATA/NVMe/SCSI serial identity", "m9-serial", SerialIdentity, NULL, NULL, NULL);
   AddTestCase (inventorySuite, "Disk GUID change denied", "m9-disk-guid", RejectsDiskGuidChange, NULL, NULL, NULL);
   AddTestCase (inventorySuite, "Disk controller change denied", "m9-disk-pci", RejectsDiskControllerChange, NULL, NULL, NULL);
   AddTestCase (inventorySuite, "Disk count mismatch denied", "m9-disk-count", RejectsDiskCountMismatch, NULL, NULL, NULL);

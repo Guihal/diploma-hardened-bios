@@ -24,3 +24,5 @@
 | `0004-hardened-console-and-boot.patch` | U1, U8 | запрет включения S3 через fw_cfg и прямого запуска ядра QEMU, вход в проверку клавиатуры только в диагностике после подключения консоли |
 | `0005-bds-guard-route.patch` | U5.2 | вызов проверки M2 из `PlatformBootManagerAfterConsole` через протокол BDS-guard до аутентификации; в рабочем образе без протокола — останов (`0x87`, `bds-guard`) |
 | `0006-m5-boot-guard-route.patch` | U5.3 | M5 BootGuard: `LockdownBootPaths` в `PlatformBootManagerBeforeConsole` (без горячих клавиш и меню), `CheckBootMedia` + `TakeOverBootRoute` после подключения устройств в `PlatformBootManagerAfterConsole`; без протокола — останов (`0x88`, `boot-guard`) |
+| `0007-auth-boot-route.patch` | M3 | вход через протокол аутентификации, сервисные операции не передают управление ОС |
+| `0008-flash-erased-ranges.patch` | M7 | в QEMU при копировании FTW не программировать уже стёртые байты 0xFF после проверки чтением |

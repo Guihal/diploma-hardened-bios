@@ -61,6 +61,7 @@
 !endif
 
 [LibraryClasses.common.DXE_DRIVER]
+  HbTcgHaltLib|HardenedBiosPkg/Library/HbTcgHaltLib/HbTcgHaltDxeLib.inf
 !if $(TPM2_ENABLE) == TRUE
 !if $(TPM1_ENABLE) == TRUE
   Tpm12DeviceLib|SecurityPkg/Library/Tpm12DeviceLibTcg/Tpm12DeviceLibTcg.inf

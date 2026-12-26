@@ -17,6 +17,7 @@
   ENTRY_POINT    = M9InventoryGuardEntry
 
 [Sources]
+  ../../Library/HbJournalCore/JournalFields.cpp
   M9InventoryGuard.cpp
   InventorySources.cpp
   M9InventoryGuardCore.cpp
@@ -40,11 +41,13 @@
   UefiBootServicesTableLib
   UefiDriverEntryPoint
   UefiRuntimeServicesTableLib
+  HbCryptoLib
   HbManifestLib
   HbTcgHaltLib
   IntrinsicLib
 
 [Protocols]
+  gEfiTcg2ProtocolGuid              ## CONSUMES
   gEfiPciRootBridgeIoProtocolGuid    ## CONSUMES
   gEfiPciIoProtocolGuid             ## CONSUMES
   gEfiBlockIoProtocolGuid           ## CONSUMES

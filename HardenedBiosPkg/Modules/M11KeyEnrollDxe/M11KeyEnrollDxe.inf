@@ -17,6 +17,7 @@
   ENTRY_POINT    = M11KeyEnrollEntry
 
 [Sources]
+  ../../Library/HbJournalCore/JournalFields.cpp
   M11KeyEnrollCore.hpp
   M11KeyEnrollCore.cpp
   M11KeyEnrollDxe.cpp
