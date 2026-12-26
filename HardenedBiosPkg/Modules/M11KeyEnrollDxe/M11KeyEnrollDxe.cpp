@@ -18,11 +18,13 @@
   гарантирует.
 
   Фаза зачисления хранится в M10 (VaultId::KeyEnrollPhase): до первой записи
-  ключа пишется 1 («начато»), после проверки PK — 2 («завершено»). Решение
+  ключа пишется 1 («начато»), после проверки M2 на новом старте — 2 («завершено»). Решение
   принимает ядро M11KeyEnrollCore (host-тесты), здесь только ввод-вывод.
 
   Отказ = останов: POST-код 0x8C, HB-SB-01 на debugcon, бесконечный цикл.
-  Событие журнала M7 пишется, если интерфейс уже установлен.
+  Для нарушения политики (SetupMode после завершённого зачисления) перед
+  остановом M7 записывает событие и измеряет его в PCR 6 и TCG Event Log.
+  Ошибка регистрации терминальна по HB-TPM-04.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -30,11 +32,11 @@
 extern "C" {
 #include <Uefi.h>
 #include <Guid/GlobalVariable.h>
+#include <Guid/AuthenticatedVariableFormat.h>
 #include <Guid/ImageAuthentication.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
-#include <Library/MemoryAllocationLib.h>
 #include <UefiSecureBoot.h>
 #include <Library/SecureBootVariableLib.h>
 #include <Library/UefiBootServicesTableLib.h>
@@ -56,6 +58,7 @@ extern "C" {
 
 #include "../../Library/HbSecManifestCheck/PlatformManifest.hpp"
 #include "M11KeyEnrollCore.hpp"
+#include "EnrollmentDxe.hpp"
 
 namespace hb::m11 {
 namespace {
@@ -81,60 +84,19 @@ EFI_GUID GuidFromBytes(const std::uint8_t (&bytes)[16])
   return guid;
 }
 
-JournalTime ReadRtcTime()
+void Halt(HbError error, const char* reason, HbEventCode code = HbEventCode::SecurityKeyEnrollFailed)
 {
-  JournalTime out {};
-  EFI_TIME time;
-  ZeroMem(&time, sizeof(time));
-  if (EFI_ERROR(gRT->GetTime(&time, NULL))) {
-    return out;
-  }
-  out.year = time.Year;
-  out.month = time.Month;
-  out.day = time.Day;
-  out.hour = time.Hour;
-  out.minute = time.Minute;
-  out.second = time.Second;
-  out.nanosecond = time.Nanosecond;
-  out.timeZone = time.TimeZone;
-  out.daylight = time.Daylight;
-  return out;
-}
-
-/// Записать событие в журнал M7, если его интерфейс уже установлен.
-/// Неудача журнала не подменяет отказ зачисления: она только логируется.
-void AppendJournalEvent(HbEventCode code)
-{
-  EFI_GUID journalGuid = GuidFromBytes(kJournalProtocolGuid.bytes);
-  JournalProtocol* journal = nullptr;
-  if (EFI_ERROR(gBS->LocateProtocol(&journalGuid, NULL, reinterpret_cast<VOID**>(&journal))) ||
-      journal == nullptr || journal->Signature != kJournalProtocolSignature ||
-      journal->Journal == nullptr) {
-    DEBUG((DEBUG_WARN, "M11: интерфейс журнала M7 недоступен, событие не записано\n"));
-    return;
-  }
-  JournalEvent event;
-  event.code = static_cast<std::uint16_t>(code);
-  event.subject = JournalSubject::Unspecified;
-  event.time = ReadRtcTime();
-  event.timeValid = JournalTimeIsValid(event.time);
-  if (!journal->Journal->Append(event)) {
-    DEBUG((DEBUG_WARN, "M11: запись события в журнал не удалась\n"));
-  }
-}
-
-void Halt(HbError error, const char* reason)
-{
-  AppendJournalEvent(HbEventCode::SecurityKeyEnrollFailed);
+  AppendJournalEvent(code, "M11");
   HbTcgHalt(kPostKeyEnroll, HbErrorCode(error), reason);
   CpuDeadLoop();
+  UNREACHABLE();
 }
 
 /// Одна автоматическая перезагрузка без запуска ОС. Depex держит
 /// gEfiResetArchProtocolGuid: gRT->ResetSystem уже рабочий.
 void ResetPlatform()
 {
-  DEBUG((DEBUG_INFO, "M11: зачисление завершено, автоматическая перезагрузка\n"));
+  DEBUG((DEBUG_INFO, "M11: keys written, reset for M2 verification\n"));
   gRT->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, nullptr);
   CpuDeadLoop();
 }
@@ -196,12 +158,12 @@ bool WritePhase(ISecureStore& store, std::uint32_t value)
 
 // --- Переменные UEFI -------------------------------------------------------
 
-FlagState ReadFlag(const CHAR16* name)
+FlagState ReadFlag(const CHAR16* name, EFI_GUID& guid)
 {
   UINT8 value = 0;
   UINTN size = sizeof(value);
   const EFI_STATUS status =
-      gRT->GetVariable(const_cast<CHAR16*>(name), &gEfiGlobalVariableGuid, nullptr, &size, &value);
+      gRT->GetVariable(const_cast<CHAR16*>(name), &guid, nullptr, &size, &value);
   if (status == EFI_NOT_FOUND) {
     return FlagState::Absent;
   }
@@ -341,22 +303,17 @@ void ExecutePlan(const EnrollPlan& plan, ISecureStore& store, const SecureBootKe
                  KeyBuffers& buffers)
 {
   if (plan.action == Action::Halt) {
-    Halt(plan.haltError, "decide");
+    Halt(plan.haltError, plan.haltEvent == HbEventCode::BootSetupModeRollback ?
+         "sb-violation" : "decide", plan.haltEvent);
   }
   if (plan.markStarted) {
-    AppendJournalEvent(HbEventCode::SecurityKeyEnrollStarted);
+    AppendJournalEvent(HbEventCode::SecurityKeyEnrollStarted, "M11");
     if (!WritePhase(store, kPhaseStartedValue)) {
       Halt(HbError::SecureBootEnrollConflict, "phase-start");
     }
   }
   if (!ExecuteWrites(plan, expected, buffers)) {
     Halt(HbError::SecureBootEnrollConflict, "key-write");
-  }
-  if (plan.markCompleted) {
-    if (!WritePhase(store, kPhaseCompletedValue)) {
-      Halt(HbError::SecureBootEnrollConflict, "phase-complete");
-    }
-    AppendJournalEvent(HbEventCode::SecurityKeyEnrollCompleted);
   }
   if (plan.reset) {
     ResetPlatform();
@@ -367,13 +324,19 @@ void ExecutePlan(const EnrollPlan& plan, ISecureStore& store, const SecureBootKe
 /// она переносится во вход, и ядро исключает зачисление.
 void ReadInput(ISecureStore& store, EnrollInput& input)
 {
-  if (!ReadPhase(store, input.phase) ||
-      !RoleDefined(store, VaultId::UserVerifier, input.userRoleDefined) ||
+  input.setupMode = ReadFlag((const CHAR16*)L"SetupMode", gEfiGlobalVariableGuid);
+  if (!ReadPhase(store, input.phase)) {
+    input.tpmReadable = false;
+    return;
+  }
+  if (input.phase == Phase::Completed && input.setupMode != FlagState::Zero) {
+    return;
+  }
+  if (!RoleDefined(store, VaultId::UserVerifier, input.userRoleDefined) ||
       !RoleDefined(store, VaultId::AdminVerifier, input.adminRoleDefined)) {
     input.tpmReadable = false;
   }
-  input.setupMode = ReadFlag((const CHAR16*)L"SetupMode");
-  input.customMode = ReadFlag((const CHAR16*)L"CustomMode");
+  input.customMode = ReadFlag((const CHAR16*)EFI_CUSTOM_MODE_NAME, gEfiCustomModeEnableGuid);
 }
 
 void FillExpected(const ManifestReader& manifest, SecureBootKeys& keys)
@@ -419,7 +382,7 @@ extern "C" EFI_STATUS EFIAPI M11KeyEnrollEntry(EFI_HANDLE ImageHandle,
   FillExpected(manifest, input.expected);
 
   KeyBuffers buffers {};
-  if (!ReadAllKeys(buffers, input.actual)) {
+  if (input.phase != Phase::Completed && !ReadAllKeys(buffers, input.actual)) {
     Halt(HbError::SecureBootEnrollConflict, "key-read");
   }
   const EnrollPlan plan = DecideEnroll(input);

@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "../M11KeyEnrollDxe/Enrollment.hpp"
 #include "HbManifest.hpp"
 #include "HbResult.hpp"
 
@@ -55,11 +56,9 @@ enum class FlagState : std::uint8_t {
 };
 
 /// Фаза зачисления ключей (M10 VaultId::KeyEnrollPhase).
-enum class KeyEnrollPhase : std::uint8_t {
-  Absent = 0,    // записи нет или фаза 0
-  Started = 1,   // зачисление идёт: первое включение или продолжение
-  Completed = 2, // зачисление завершено либо фаза не распознана (fail closed)
-};
+using KeyEnrollPhase = m11::Phase;
+
+enum class PolicyAction { ContinueEnrollment, CompleteEnrollment, Operating };
 
 struct KeyValueView {
   const std::uint8_t* data = nullptr;
@@ -87,6 +86,6 @@ struct SecureBootPolicyInput {
 /// (SetupMode=1, SecureBoot=0, карта ключей ещё не сверяется).
 /// Отказы в порядке приоритета: NvramSetupModeRollback, NvramCustomMode,
 /// NvramSecureBootDisabled, NvramKeysMismatch, NvramDbxMismatch.
-HbResult<void> VerifySecureBootPolicy(const SecureBootPolicyInput& input);
+HbResult<PolicyAction> VerifySecureBootPolicy(const SecureBootPolicyInput& input);
 
 } // namespace hb

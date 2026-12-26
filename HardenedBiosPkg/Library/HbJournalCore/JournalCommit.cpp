@@ -109,7 +109,10 @@ HbResult<void> JournalCore::Append(const JournalEvent& event)
   verified_ = true;
 
   HbResult<void> measured = measurement_.Measure(seq, slot);
-  if (!measured) {
+  // M11 завершает запуск до ReadyToBoot при откате SetupMode. Успех
+  // Append уже должен означать полный журнал измерений (T-SB-6).
+  if (!measured || !CheckMeasurementComplete()) {
+    writeBlocked_ = true;
     return HbResult<void>::Fail(HbError::TpmEventLogIncomplete);
   }
   return HbResult<void>::Ok();

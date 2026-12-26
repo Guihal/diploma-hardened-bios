@@ -102,7 +102,6 @@ UNIT_TEST_STATUS EFIAPI CleanPlatformStartsEnrollment(UNIT_TEST_CONTEXT)
   const EnrollPlan plan = DecideEnroll(fixture.input);
   UT_ASSERT_EQUAL(plan.action, Action::Enroll);
   UT_ASSERT_TRUE(plan.markStarted);
-  UT_ASSERT_TRUE(plan.markCompleted);
   UT_ASSERT_TRUE(plan.reset);
   UT_ASSERT_EQUAL(plan.writeCount, 5u);
   // Порядок записи закреплён архитектурой: db, dbx, dbt, KEK, PK.
@@ -123,7 +122,6 @@ UNIT_TEST_STATUS EFIAPI ContinuationSkipsMatchingKeys(UNIT_TEST_CONTEXT)
   const EnrollPlan plan = DecideEnroll(fixture.input);
   UT_ASSERT_EQUAL(plan.action, Action::Skip);
   UT_ASSERT_FALSE(plan.markStarted);
-  UT_ASSERT_TRUE(plan.markCompleted);
   UT_ASSERT_TRUE(plan.reset);
   UT_ASSERT_EQUAL(plan.writeCount, 0u);
   return UNIT_TEST_PASSED;
@@ -176,8 +174,9 @@ UNIT_TEST_STATUS EFIAPI StartedWithSetupModeZeroSkips(UNIT_TEST_CONTEXT)
 
 UNIT_TEST_STATUS EFIAPI StartedWithRolesSkips(UNIT_TEST_CONTEXT)
 {
-  // T-SB-6: SetupMode=1 при заданных верификаторах. M11 не зачисляет,
-  // отказ HB-NVR-04 выдаёт M2.
+  // SetupMode=1 при заданных верификаторах и фазе «начато»: M11 не зачисляет,
+  // политику NVRAM решает M2 (HB-NVR-04). Для фазы «завершено» T-SB-6
+  // останавливается в M11 (см. CompletedWithSetupModeHalts).
   Fixture fixture;
   fixture.input.phase = Phase::Started;
   fixture.input.userRoleDefined = true;
@@ -196,6 +195,56 @@ UNIT_TEST_STATUS EFIAPI CompletedWithSetupModeHalts(UNIT_TEST_CONTEXT)
   const EnrollPlan plan = DecideEnroll(fixture.input);
   UT_ASSERT_EQUAL(plan.action, Action::Halt);
   UT_ASSERT_EQUAL(plan.haltError, hb::HbError::SecureBootEnrollConflict);
+  // T-SB-6 (решение C): нарушение регистрируется до останова.
+  UT_ASSERT_EQUAL(plan.haltEvent, hb::HbEventCode::BootSetupModeRollback);
+  UT_ASSERT_EQUAL(plan.writeCount, 0u);
+  UT_ASSERT_FALSE(plan.reset);
+  fixture.input.customMode = FlagState::Invalid;
+  UT_ASSERT_EQUAL(DecideEnroll(fixture.input).haltEvent, hb::HbEventCode::BootSetupModeRollback);
+  return UNIT_TEST_PASSED;
+}
+
+UNIT_TEST_STATUS EFIAPI RollbackUsesJournalOnce(UNIT_TEST_CONTEXT)
+{
+  struct Recorder final : hb::IJournal {
+    unsigned calls = 0;
+    std::uint16_t recorded = 0;
+    hb::HbResult<void> Append(const hb::JournalEvent& event) override
+    {
+      ++calls;
+      recorded = event.code;
+      return hb::HbResult<void>::Fail(hb::HbError::TpmEventLogIncomplete);
+    }
+    hb::HbResult<void> Verify() override { return hb::HbResult<void>::Ok(); }
+    hb::HbResult<void> Export() override { return hb::HbResult<void>::Ok(); }
+  } recorder;
+  Fixture fixture;
+  fixture.input.phase = Phase::Completed;
+  fixture.input.userRoleDefined = true;
+  const auto code = DecideEnroll(fixture.input).haltEvent;
+  hb::JournalProtocol protocol {0, &recorder};
+  UT_ASSERT_FALSE(hb::m11::RecordEvent(nullptr, code, {}).IsOk());
+  UT_ASSERT_FALSE(hb::m11::RecordEvent(&protocol, code, {}).IsOk());
+  UT_ASSERT_EQUAL(recorder.calls, 0u);
+  protocol.Signature = hb::kJournalProtocolSignature;
+  UT_ASSERT_EQUAL(hb::m11::RecordEvent(&protocol, code, {}).Error(),
+                  hb::HbError::TpmEventLogIncomplete);
+  UT_ASSERT_EQUAL(recorder.calls, 1u);
+  UT_ASSERT_EQUAL(recorder.recorded, 0x0209u);
+  return UNIT_TEST_PASSED;
+}
+
+UNIT_TEST_STATUS EFIAPI OtherHaltsDoNotRecordViolation(UNIT_TEST_CONTEXT)
+{
+  // Регистрация нарушения относится только к откату SetupMode при
+  // завершённом зачислении, а не к прочим отказам M11.
+  Fixture fixture;
+  fixture.input.phase = Phase::Started;
+  fixture.MatchAll();
+  fixture.SetActual(SecureBootKey::Kek, Blob(0x99, 8));
+  const EnrollPlan plan = DecideEnroll(fixture.input);
+  UT_ASSERT_EQUAL(plan.action, Action::Halt);
+  UT_ASSERT_EQUAL(plan.haltEvent, hb::HbEventCode::SecurityKeyEnrollFailed);
   return UNIT_TEST_PASSED;
 }
 
@@ -207,7 +256,6 @@ UNIT_TEST_STATUS EFIAPI CompletedInNormalModeSkips(UNIT_TEST_CONTEXT)
   fixture.MatchAll();
   const EnrollPlan plan = DecideEnroll(fixture.input);
   UT_ASSERT_EQUAL(plan.action, Action::Skip);
-  UT_ASSERT_FALSE(plan.markCompleted);
   UT_ASSERT_FALSE(plan.reset);
   return UNIT_TEST_PASSED;
 }
@@ -341,10 +389,16 @@ UNIT_TEST_STATUS EFIAPI PhaseValueContract(UNIT_TEST_CONTEXT)
   UT_ASSERT_EQUAL(PhaseFromVault(true, completed, sizeof(completed)), Phase::Completed);
   const std::uint8_t zero[hb::kKeyEnrollPhaseSize] = {};
   UT_ASSERT_EQUAL(PhaseFromVault(true, zero, sizeof(zero)), Phase::Absent);
-  // Неизвестная длина и неизвестное значение: fail closed в пользу завершения.
-  UT_ASSERT_EQUAL(PhaseFromVault(true, started, 3), Phase::Completed);
+  // Неизвестная длина и неизвестное значение: запрещены и запись ключей, и вход.
+  UT_ASSERT_EQUAL(PhaseFromVault(true, started, 3), Phase::Invalid);
   const std::uint8_t unknown[hb::kKeyEnrollPhaseSize] = {7, 0, 0, 0};
-  UT_ASSERT_EQUAL(PhaseFromVault(true, unknown, sizeof(unknown)), Phase::Completed);
+  UT_ASSERT_EQUAL(PhaseFromVault(true, unknown, sizeof(unknown)), Phase::Invalid);
+  Fixture fixture;
+  fixture.input.phase = Phase::Invalid;
+  fixture.input.setupMode = FlagState::One;
+  UT_ASSERT_EQUAL(DecideEnroll(fixture.input).action, Action::Halt);
+  fixture.input.setupMode = FlagState::Zero;
+  UT_ASSERT_EQUAL(DecideEnroll(fixture.input).action, Action::Halt);
   return UNIT_TEST_PASSED;
 }
 

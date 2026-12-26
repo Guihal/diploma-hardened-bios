@@ -289,10 +289,6 @@ EFI_STATUS WriteBootEvent(M7Context* context)
   if (!appended) {
     HaltJournal(appended.Error());
   }
-  HbResult<void> complete = context->Core->CheckMeasurementComplete();
-  if (!complete) {
-    HaltJournal(complete.Error());
-  }
   DEBUG((DEBUG_INFO, "JOURNAL-OK seq=%lu head=%02x%02x%02x%02x state=%a\n",
          context->Core->Snapshot().seq,
          context->Core->Snapshot().head[0], context->Core->Snapshot().head[1],

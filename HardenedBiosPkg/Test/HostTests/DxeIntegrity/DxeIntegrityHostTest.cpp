@@ -62,6 +62,8 @@ UefiTestMain(
   AddTestCase(dxeSuite, "Each wrong digest", "dxe-digests", RejectsEachWrongDigest, NULL, NULL, NULL);
   AddTestCase(dxeSuite, "Changed header byte", "dxe-header", RejectsChangedHeaderByte, NULL, NULL, NULL);
 
+  AddTestCase(policySuite, "Complete once after full policy verification", "nvr-complete",
+              CompletionRequiresFullPolicy, NULL, NULL, NULL);
   AddTestCase(policySuite, "Normal policy", "nvr-ok", AcceptsNormalPolicy, NULL, NULL, NULL);
   AddTestCase(policySuite, "Absent flags = first boot", "nvr-first", AcceptsAbsentFlagsAsFirstBoot, NULL, NULL, NULL);
   AddTestCase(policySuite, "Enrollment in progress", "nvr-enroll", AcceptsEnrollmentInProgress, NULL, NULL, NULL);

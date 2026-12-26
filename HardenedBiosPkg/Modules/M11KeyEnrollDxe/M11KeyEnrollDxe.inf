@@ -33,7 +33,6 @@
   BaseLib
   BaseMemoryLib
   DebugLib
-  MemoryAllocationLib
   PcdLib
   SecureBootVariableLib
   UefiBootServicesTableLib
@@ -50,6 +49,7 @@
   gHbTokenSpaceGuid.PcdHbSecFvSize
 
 [Guids]
+  gEfiCustomModeEnableGuid     ## CONSUMES  ## Variable:L"CustomMode"
   gEfiGlobalVariableGuid        ## CONSUMES  ## Variable:L"SetupMode", L"PK", L"KEK"
   gEfiImageSecurityDatabaseGuid ## CONSUMES  ## Variable:L"db", L"dbt", L"dbx"
 

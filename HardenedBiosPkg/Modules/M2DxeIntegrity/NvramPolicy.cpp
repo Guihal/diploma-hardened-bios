@@ -60,7 +60,7 @@ bool AnyKeyPresent(const SecureBootPolicyInput& input)
 
 } // namespace
 
-HbResult<void> VerifySecureBootPolicy(const SecureBootPolicyInput& input)
+HbResult<PolicyAction> VerifySecureBootPolicy(const SecureBootPolicyInput& input)
 {
   bool setupMode = true;
   bool secureBoot = false;
@@ -72,40 +72,46 @@ HbResult<void> VerifySecureBootPolicy(const SecureBootPolicyInput& input)
   // 1. Откат NVRAM: SetupMode=1 при завершённом зачислении или заданных ролях.
   if (setupKnown && setupMode &&
       (input.roleVerifiersDefined || input.enrollPhase == KeyEnrollPhase::Completed)) {
-    return HbResult<void>::Fail(HbError::NvramSetupModeRollback);
+    return HbResult<PolicyAction>::Fail(HbError::NvramSetupModeRollback);
   }
   // 2. Отладочный режим настройки ключей.
   if (customKnown && customMode) {
-    return HbResult<void>::Fail(HbError::NvramCustomMode);
+    return HbResult<PolicyAction>::Fail(HbError::NvramCustomMode);
   }
   // 3. Флаги политики: значения обязаны быть известны и непротиворечивы.
-  if (!setupKnown || !secureKnown || !customKnown) {
-    return HbResult<void>::Fail(HbError::NvramSecureBootDisabled);
+  if (!setupKnown || !secureKnown || !customKnown || input.enrollPhase == KeyEnrollPhase::Invalid) {
+    return HbResult<PolicyAction>::Fail(HbError::NvramSecureBootDisabled);
   }
   if (setupMode) {
     // Зачисление идёт: SecureBoot обязан быть 0, иначе состояние не описано.
     if (secureBoot) {
-      return HbResult<void>::Fail(HbError::NvramSecureBootDisabled);
+      return HbResult<PolicyAction>::Fail(HbError::NvramSecureBootDisabled);
     }
     // Ключи без отметки хода зачисления: состояние не установить.
     if (AnyKeyPresent(input) && input.enrollPhase != KeyEnrollPhase::Started) {
-      return HbResult<void>::Fail(HbError::NvramSecureBootDisabled);
+      return HbResult<PolicyAction>::Fail(HbError::NvramSecureBootDisabled);
     }
-    return HbResult<void>::Ok();
+    return HbResult<PolicyAction>::Ok(PolicyAction::ContinueEnrollment);
   }
   if (!secureBoot) {
-    return HbResult<void>::Fail(HbError::NvramSecureBootDisabled);
+    return HbResult<PolicyAction>::Fail(HbError::NvramSecureBootDisabled);
   }
   // 4. Ключи платформы и разрешающие базы.
   if (!KeyEquals(input.expected.pk, input.pk) || !KeyEquals(input.expected.kek, input.kek) ||
       !KeyEquals(input.expected.db, input.db) || !KeyEquals(input.expected.dbt, input.dbt)) {
-    return HbResult<void>::Fail(HbError::NvramKeysMismatch);
+    return HbResult<PolicyAction>::Fail(HbError::NvramKeysMismatch);
   }
   // 5. Запрещающая база отзывов.
   if (!KeyEquals(input.expected.dbx, input.dbx)) {
-    return HbResult<void>::Fail(HbError::NvramDbxMismatch);
+    return HbResult<PolicyAction>::Fail(HbError::NvramDbxMismatch);
   }
-  return HbResult<void>::Ok();
+  // Глава 2, §2.3.1: готовые ключи без отметки в M10 не подтверждают
+  // первичную настройку. Завершение допустимо лишь после всех сверок.
+  if (input.enrollPhase == KeyEnrollPhase::Absent) {
+    return HbResult<PolicyAction>::Fail(HbError::NvramSecureBootDisabled);
+  }
+  return HbResult<PolicyAction>::Ok(input.enrollPhase == KeyEnrollPhase::Started
+      ? PolicyAction::CompleteEnrollment : PolicyAction::Operating);
 }
 
 } // namespace hb

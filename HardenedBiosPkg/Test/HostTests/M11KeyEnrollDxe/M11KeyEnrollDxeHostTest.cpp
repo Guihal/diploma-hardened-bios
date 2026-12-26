@@ -56,6 +56,10 @@ UefiTestMain(
   AddTestCase(enrollSuite, "Started phase with roles skips", "m11-roles", StartedWithRolesSkips, NULL, NULL, NULL);
   AddTestCase(enrollSuite, "Completed phase with SetupMode halts", "m11-completed",
               CompletedWithSetupModeHalts, NULL, NULL, NULL);
+  AddTestCase(enrollSuite, "Rollback requires M7 and never retries", "m11-rollback",
+              RollbackUsesJournalOnce, NULL, NULL, NULL);
+  AddTestCase(enrollSuite, "Other halts do not record violation", "m11-halt-no-violation",
+              OtherHaltsDoNotRecordViolation, NULL, NULL, NULL);
   AddTestCase(enrollSuite, "Completed phase in normal mode skips", "m11-normal",
               CompletedInNormalModeSkips, NULL, NULL, NULL);
   AddTestCase(enrollSuite, "Absent phase with role skips", "m11-role-absent",

@@ -559,6 +559,12 @@ MeasurementCompletenessIsChecked (
   UT_ASSERT_TRUE(fixture.core.CheckMeasurementComplete().IsOk());
   fixture.measurement.checkFails = true;
   UT_ASSERT_FALSE(fixture.core.CheckMeasurementComplete().IsOk());
+  const auto append = fixture.core.Append(MakeEvent());
+  UT_ASSERT_EQUAL(append.Error(), HbError::TpmEventLogIncomplete);
+  UT_ASSERT_TRUE(fixture.core.IsWriteBlocked());
+  UT_ASSERT_FALSE(fixture.core.Append(MakeEvent()).IsOk());
+  UT_ASSERT_EQUAL(fixture.measurement.measures, 1);
+  UT_ASSERT_EQUAL(fixture.measurement.checks, 3);
   return UNIT_TEST_PASSED;
 }
 

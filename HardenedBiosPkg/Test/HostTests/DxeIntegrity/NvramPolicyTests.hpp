@@ -75,6 +75,34 @@ UNIT_TEST_STATUS EFIAPI AcceptsNormalPolicy(UNIT_TEST_CONTEXT)
   return UNIT_TEST_PASSED;
 }
 
+UNIT_TEST_STATUS EFIAPI CompletionRequiresFullPolicy(UNIT_TEST_CONTEXT)
+{
+  PolicyFixture fixture;
+  fixture.input.roleVerifiersDefined = false;
+  fixture.input.enrollPhase = hb::KeyEnrollPhase::Invalid;
+  UT_ASSERT_EQUAL(PolicyError(fixture.input), hb::HbError::NvramSecureBootDisabled);
+  fixture.input.enrollPhase = hb::KeyEnrollPhase::Started;
+  fixture.input.customMode = hb::FlagState::One;
+  UT_ASSERT_EQUAL(PolicyError(fixture.input), hb::HbError::NvramCustomMode);
+  fixture.input.customMode = hb::FlagState::Zero;
+  fixture.input.secureBoot = hb::FlagState::Zero;
+  UT_ASSERT_EQUAL(PolicyError(fixture.input), hb::HbError::NvramSecureBootDisabled);
+  fixture.input.secureBoot = hb::FlagState::One;
+  fixture.storage[4][0] ^= 1;
+  UT_ASSERT_EQUAL(PolicyError(fixture.input), hb::HbError::NvramDbxMismatch);
+  fixture.storage[4][0] ^= 1;
+  const auto first = hb::VerifySecureBootPolicy(fixture.input);
+  UT_ASSERT_TRUE(first.IsOk());
+  UT_ASSERT_EQUAL(first.Value(), hb::PolicyAction::CompleteEnrollment);
+  fixture.input.enrollPhase = hb::KeyEnrollPhase::Completed;
+  const auto repeat = hb::VerifySecureBootPolicy(fixture.input);
+  UT_ASSERT_TRUE(repeat.IsOk());
+  UT_ASSERT_EQUAL(repeat.Value(), hb::PolicyAction::Operating);
+  fixture.input.enrollPhase = hb::KeyEnrollPhase::Absent;
+  UT_ASSERT_EQUAL(PolicyError(fixture.input), hb::HbError::NvramSecureBootDisabled);
+  return UNIT_TEST_PASSED;
+}
+
 UNIT_TEST_STATUS EFIAPI AcceptsAbsentFlagsAsFirstBoot(UNIT_TEST_CONTEXT)
 {
   PolicyFixture fixture;

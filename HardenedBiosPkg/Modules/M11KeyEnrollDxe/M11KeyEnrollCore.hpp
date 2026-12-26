@@ -8,9 +8,9 @@
   #secureboot, #states; тесты T-SB-1/T-SB-6/T-SB-7/T-SB-8.
 
   Фаза зачисления (VaultId::KeyEnrollPhase, uint32 little-endian) читается
-  так же, как в M2 (M2DxeIntegrityDxe.cpp PhaseFromValue): записи нет или 0 —
-  зачисление не начиналось, 1 — «начато», любое иное значение (в том числе
-  длина не 4 байта) — завершено или неизвестно (fail closed).
+  общим декодером M11 и M2: записи нет или 0 —
+  зачисление не начиналось, 1 — «начато», 2 — «завершено». Любое иное
+  значение или некорректная длина запрещают зачисление и загрузку.
 
   Решение (при SetupMode=1):
   - фаза «завершено» → останов: повторное обнаружение SetupMode после
@@ -30,15 +30,11 @@
 #include <cstdint>
 
 #include "HbErrors.hpp"
+#include "Enrollment.hpp"
 #include "HbManifestFormat.hpp"
 #include "HbVaultFormat.hpp"
 
 namespace hb::m11 {
-
-/// Значения фазы в M10 (VaultId::KeyEnrollPhase). Формат принадлежит M10/M11;
-/// в HbVaultFormat закреплён размер kKeyEnrollPhaseSize = 4.
-inline constexpr std::uint32_t kPhaseStartedValue = 1;
-inline constexpr std::uint32_t kPhaseCompletedValue = 2;
 
 /// Состояние байтовой UEFI-переменной (SetupMode/CustomMode).
 enum class FlagState : std::uint8_t {
@@ -46,13 +42,6 @@ enum class FlagState : std::uint8_t {
   Zero = 1,
   One = 2,
   Invalid = 3, // есть, но размер не 1 байт или значение не 0/1
-};
-
-/// Фаза зачисления по контракту M2.
-enum class Phase : std::uint8_t {
-  Absent = 0,    // записи нет или фаза 0
-  Started = 1,   // зачисление идёт: первое включение или продолжение
-  Completed = 2, // зачислено либо фаза не распознана (fail closed)
 };
 
 /// Значение переменной Secure Boot (пусто = переменной нет).
@@ -84,7 +73,7 @@ struct EnrollInput {
 /// Что делать на этом включении.
 enum class Action : std::uint8_t {
   Enroll = 0, // записать недостающие ключи
-  Skip = 1,   // ничего не писать (возможна отметка завершения фазы)
+  Skip = 1,   // ничего не писать
   Halt = 2,   // останов HB-SB-01
 };
 
@@ -92,11 +81,11 @@ enum class Action : std::uint8_t {
 struct EnrollPlan {
   Action action = Action::Skip;
   bool markStarted = false;   // записать фазу «начато» до первой записи ключа
-  bool markCompleted = false; // записать фазу «завершено» после проверки PK
   bool reset = false;         // одна автоматическая перезагрузка без запуска ОС
   SecureBootKey writeOrder[kSecureBootKeyCount] {};
   std::size_t writeCount = 0;
   HbError haltError = HbError::None;
+  HbEventCode haltEvent = HbEventCode::SecurityKeyEnrollFailed;
 };
 
 /// Решение по состоянию платформы. Чистая функция: ничего не пишет и не читает.
@@ -108,11 +97,5 @@ KeyState KeyStateOf(const KeyBlob& expected, const KeyView& actual);
 /// true: эталон пригоден для зачисления (размеры в пределах kMaxKeyBlob,
 /// обязательные PK/KEK/db непусты — как требует ValidateManifest).
 bool ManifestKeysUsable(const SecureBootKeys& keys);
-
-/// Разобрать значение VaultId::KeyEnrollPhase по контракту M2.
-Phase PhaseFromVault(bool defined, const std::uint8_t* data, std::size_t size);
-
-/// Записать значение фазы в payload (little-endian, kKeyEnrollPhaseSize байт).
-void EncodePhase(std::uint32_t value, std::uint8_t (&out)[kKeyEnrollPhaseSize]);
 
 } // namespace hb::m11

@@ -47,17 +47,6 @@ KeyBlob ExpectedKey(const SecureBootKeys& keys, SecureBootKey key)
   return KeyBlob {};
 }
 
-bool AllKeysMatch(const EnrollInput& input)
-{
-  for (std::size_t i = 0; i < kSecureBootKeyCount; ++i) {
-    const SecureBootKey key = static_cast<SecureBootKey>(i);
-    if (KeyStateOf(ExpectedKey(input.expected, key), input.actual[i]) != KeyState::Match) {
-      return false;
-    }
-  }
-  return true;
-}
-
 /// Совпавшие записи пропускаются, отсутствующие становятся записями плана,
 /// конфликт останавливает зачисление (HB-SB-01).
 EnrollPlan PlanWrites(const EnrollInput& input, bool markStarted)
@@ -90,7 +79,6 @@ EnrollPlan ContinueEnrollment(const EnrollInput& input)
   if (plan.action == Action::Halt) {
     return plan;
   }
-  plan.markCompleted = true;
   plan.reset = true;
   return plan;
 }
@@ -105,7 +93,6 @@ EnrollPlan StartEnrollment(const EnrollInput& input)
   if (plan.action == Action::Halt) {
     return plan;
   }
-  plan.markCompleted = true;
   plan.reset = true;
   return plan;
 }
@@ -139,68 +126,43 @@ bool ManifestKeysUsable(const SecureBootKeys& keys)
   return keys.pk.size != 0 && keys.kek.size != 0 && keys.db.size != 0;
 }
 
-Phase PhaseFromVault(bool defined, const std::uint8_t* data, std::size_t size)
-{
-  if (!defined) {
-    return Phase::Absent;
-  }
-  if (size != kKeyEnrollPhaseSize || data == nullptr) {
-    return Phase::Completed;
-  }
-  const std::uint32_t value = static_cast<std::uint32_t>(data[0]) |
-                              (static_cast<std::uint32_t>(data[1]) << 8) |
-                              (static_cast<std::uint32_t>(data[2]) << 16) |
-                              (static_cast<std::uint32_t>(data[3]) << 24);
-  if (value == 0) {
-    return Phase::Absent;
-  }
-  return value == kPhaseStartedValue ? Phase::Started : Phase::Completed;
-}
-
-void EncodePhase(std::uint32_t value, std::uint8_t (&out)[kKeyEnrollPhaseSize])
-{
-  out[0] = static_cast<std::uint8_t>(value & 0xFF);
-  out[1] = static_cast<std::uint8_t>((value >> 8) & 0xFF);
-  out[2] = static_cast<std::uint8_t>((value >> 16) & 0xFF);
-  out[3] = static_cast<std::uint8_t>((value >> 24) & 0xFF);
-}
-
 EnrollPlan DecideEnroll(const EnrollInput& input)
 {
-  if (!input.tpmReadable) {
+  if (!input.tpmReadable || input.setupMode == FlagState::Invalid) {
     return Halt(HbError::SecureBootEnrollConflict);
   }
-  if (input.setupMode == FlagState::Invalid || input.customMode == FlagState::Invalid) {
-    return Halt(HbError::SecureBootEnrollConflict);
-  }
-  // Отсутствие переменной = значение по умолчанию: SetupMode=1 без PK,
-  // CustomMode=0 (то же разрешение, что у M2).
+  // При отсутствии SetupMode действует то же значение по умолчанию, что у M2.
   const bool setupMode = input.setupMode != FlagState::Zero;
+  // T-SB-6 (.ledger/INDEX.md, решение C): откат определяется по фазе и
+  // SetupMode. Ошибка чтения остальных переменных не должна скрывать его.
+  if (input.phase == Phase::Completed && setupMode) {
+    EnrollPlan plan = Halt(HbError::SecureBootEnrollConflict);
+    plan.haltEvent = HbEventCode::BootSetupModeRollback;
+    return plan;
+  }
+  if (input.customMode == FlagState::Invalid) {
+    return Halt(HbError::SecureBootEnrollConflict);
+  }
   const bool customMode = input.customMode == FlagState::One;
   const bool rolesDefined = input.userRoleDefined || input.adminRoleDefined;
 
   switch (input.phase) {
     case Phase::Completed:
-      // Повторное обнаружение SetupMode после отмеченного завершения.
-      return setupMode ? Halt(HbError::SecureBootEnrollConflict) : EnrollPlan {};
+      return EnrollPlan {};
     case Phase::Started:
       if (!setupMode) {
-        // Ключи уже созданы (PK есть): повторно не пишем. Завершение фазы
-        // отмечается только при полном совпадении; иначе политику решает M2.
-        if (!AllKeysMatch(input)) {
-          return EnrollPlan {};
-        }
-        EnrollPlan plan;
-        plan.markCompleted = true;
-        return plan;
+        // Подтверждение после перезапуска принадлежит M2 (глава 2, §2.3.1).
+        return EnrollPlan {};
       }
       if (rolesDefined || customMode) {
         // M2 выдаст HB-NVR-04 (откат) или HB-NVR-03 (CustomMode).
         return EnrollPlan {};
       }
       return ContinueEnrollment(input);
-    case Phase::Absent:
+    case Phase::Invalid:
     default:
+      return Halt(HbError::SecureBootEnrollConflict);
+    case Phase::Absent:
       if (!setupMode) {
         // Нормальная работа: зачисление не начинается, политика за M2.
         return EnrollPlan {};
