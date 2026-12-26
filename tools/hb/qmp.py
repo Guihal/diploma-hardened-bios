@@ -11,6 +11,8 @@ QCODE = {
     **{chr(c): chr(c) for c in range(ord("a"), ord("z") + 1)},
     **{str(d): str(d) for d in range(10)},
     " ": "spc", "\n": "ret", "\t": "tab", "-": "minus", "=": "equal",
+    ".": "dot", ",": "comma", ";": "semicolon", "/": "slash", "'": "apostrophe",
+    "[": "bracket_left", "]": "bracket_right", "\\": "backslash", "`": "grave_accent",
     "esc": "esc", "enter": "ret", "backspace": "backspace", "tab": "tab",
     "up": "up", "down": "down", "left": "left", "right": "right",
     "f1": "f1", "f2": "f2", "f3": "f3", "f4": "f4", "f5": "f5", "f6": "f6",

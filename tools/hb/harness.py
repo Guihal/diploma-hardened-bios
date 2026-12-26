@@ -25,7 +25,7 @@ import scenarios
 from observations import BOOT_FAULT_HALTS, FAULT_HALTS, check_pcr, pcr_frames, wait_marker
 from qmp import screendump, send_keys
 from stand import (Stand, disk_with_changed_disk_guid, disk_with_extra_esp_file, disk_without_uki,
-                   disk_with_tampered_uki, drop_secure_boot_keys)
+                   disk_with_tampered_uki, drop_secure_boot_keys, disk_with_foreign_signature, disk_without_signature)
 
 SCREEN_TIMEOUT = 90.0
 
@@ -40,18 +40,29 @@ def wait_kernel(stand, timeout, debug_start):
         if stand.serial_log.exists():
             serial = stand.serial_log.read_text(encoding="utf8", errors="replace")
             for line in serial.splitlines(keepends=True):
-                if line.endswith("\n") and re.match(r"^(?:Linux version |HB-INIT-READY\b)", line):
+                if "HB-OS-HALT" in line:
+                    raise RuntimeError(line.strip())
+                if line.endswith("\n") and re.match(r"^HB-INIT-READY rootfs=ext4 lockdown=integrity ima=enforce pcr10=", line):
                     return line.rstrip("\r\n")
         if stand.qemu.poll() is not None:
             raise RuntimeError("QEMU завершился до запуска ядра или HB-HALT")
+        status = stand.status()
+        if not status.get("running"):
+            raise RuntimeError(f"ВМ остановлена до загрузки Linux: {status}")
         time.sleep(0.2)
     raise RuntimeError(f"после успешного входа за {timeout} с не наблюдалось старта ядра или HB-HALT")
 
 
+UKI_VARIANTS = {
+    "uki-unsigned": disk_without_signature,
+    "uki-foreign": disk_with_foreign_signature,
+    "uki-tamper": disk_with_tampered_uki,
+}
+
 DISK_VARIANTS = {
+    **UKI_VARIANTS,
     "esp-extra": disk_with_extra_esp_file,
     "esp-missing-uki": disk_without_uki,
-    "uki-tamper": disk_with_tampered_uki,
     "disk-guid-change": disk_with_changed_disk_guid,
 }
 
@@ -74,8 +85,8 @@ def validate_boot(parser, args):
             parser.error(f"--{fault} требует --disk")
         if fault == "drop-pk" and not args.preserve:
             parser.error("--drop-pk требует --preserve")
-        if (fault == "uki-tamper") != (args.boot_password is not None):
-            parser.error("среди неисправностей только --uki-tamper требует и допускает --boot-password")
+        if (fault in UKI_VARIANTS) != (args.boot_password is not None):
+            parser.error("среди неисправностей только проверки UKI требуют и допускают --boot-password")
         args.expect = "halt"
     if args.boot_password is not None:
         if (not args.boot or args.script or args.crash_during_write or args.send_key is not None
@@ -140,6 +151,8 @@ def main(argv):
     parser.add_argument("--esp-missing-uki", action="store_true",
                         help="отрицательная проверка M5: копия диска в tmp без UKI "
                              "(требует --disk и --expect halt; ожидается HB-BOOT-05)")
+    parser.add_argument("--uki-unsigned", action="store_true", help="T-BOOT-1, UKI без подписи")
+    parser.add_argument("--uki-foreign", action="store_true", help="T-BOOT-2, UKI с чужой подписью")
     parser.add_argument("--uki-tamper", action="store_true",
                         help="отрицательная проверка M6: копия диска в tmp с изменённым UKI "
                              "(требует --disk и --expect halt; ожидается HB-BOOT-02)")
@@ -232,13 +245,15 @@ def main(argv):
                     args.timeout, start)
                 print(line)
                 if line.startswith("M3-BOOT-OK"):
-                    # При quiet старт Linux наблюдаем по готовности initramfs в serial.
+                    if args.boot_role == "admin":
+                        keyboard.boot_from_admin(stand, args.timeout, start)
+                    # Готовность подтверждает подписанный init после перехода на ext4.
                     # Таймаут или выход QEMU не являются подтверждением останова.
                     line = wait_kernel(stand, args.timeout, start)
                     print(line)
-                elif fault == "uki-tamper":
+                elif fault in UKI_VARIANTS:
                     raise RuntimeError("проверка UKI не дошла до успешного входа M3")
-                observed = ("boot" if line.startswith(("Linux version", "HB-INIT-READY")) else
+                observed = ("boot" if line.startswith("HB-INIT-READY") else
                             "retry" if line.startswith("M3-BOOT-RETRY") else "halt")
                 print(f"HB-BOOT-OBSERVED {observed}")
                 if observed != args.boot_expect:

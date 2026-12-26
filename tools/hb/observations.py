@@ -3,7 +3,7 @@ import hashlib
 import re
 import time
 
-from qmp import qmp_command, wait_screen
+from qmp import wait_screen
 
 
 # Останов на более ранней стадии не подтверждает сценарий (.ledger/firmware.md).
@@ -27,6 +27,8 @@ FAULT_HALTS = {
 BOOT_FAULT_HALTS = {
     "esp-extra": (0x88, "HB-BOOT-04", "esp-contents"),
     "esp-missing-uki": (0x88, "HB-BOOT-05", "esp-contents"),
+    "uki-unsigned": (0x8A, "HB-BOOT-02", "uki-signature"),
+    "uki-foreign": (0x8A, "HB-BOOT-02", "uki-signature"),
     "uki-tamper": (0x8A, "HB-BOOT-02", "uki-digest"),
     "pci-extra": (0x8B, "HB-HW-01", "pci"),
     "disk-guid-change": (0x8B, "HB-HW-02", "disk"),
@@ -66,7 +68,7 @@ def wait_marker(stand, pattern, timeout, start_line=0):
                 raise RuntimeError(f"преждевременный останов: {line}")
         if stand.qemu.poll() is not None:
             raise RuntimeError("QEMU завершился до ожидаемого события")
-        status = qmp_command(stand.sock, {"execute": "query-status"}).get("return", {})
+        status = stand.status()
         if not status.get("running"):
             raise RuntimeError(f"ВМ остановлена до ожидаемого события: {status}")
         time.sleep(0.2)

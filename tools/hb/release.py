@@ -5,7 +5,7 @@ usage:
   release.py secret       создать секрет выпуска (0600) и верификатор PBKDF2
   release.py keys         создать ключи PK/KEK/DB/DBT/DBX, ESL и .auth
   release.py manifest     собрать spec.json, initial.bin и проверить stage
-  release.py all          secret, keys, manifest по порядку
+  release.py all          ключи, Linux, диск, прошивка, манифест и итоговая привязка
 
 Артефакты лежат в $HB_BUILD_ROOT/release (вне репозитория), секреты 0600 и
 никогда не печатаются. UKI, GPT-образ и перечень ESP изготовляет отдельный шаг
@@ -22,12 +22,13 @@ import os
 import secrets as random
 import subprocess
 import sys
+from pathlib import Path
 
 import config
 import diagnostic
 import digest
 import reference_inventory
-from check_profile import ffs_files
+from check_profile import FFS_ATTRIB_LARGE_FILE, FFS_HEADER_SIZE, ffs_files
 
 RELEASE = config.BUILD_ROOT / "release"
 MANIFEST = RELEASE / "manifest"
@@ -60,7 +61,7 @@ POLICY = {
     "journalSlotCount": 128,
     "journalSlotSize": 256,
     "espMaxEntries": 32,
-    "dxeMaxRanges": 128,
+    "dxeMaxRanges": 256,
 }
 
 
@@ -123,11 +124,15 @@ def cmd_keys(_args):
     # .auth: PK подписывает себя, KEK/DB/DBT/DBX подписывает PK или KEK.
     for role, signer in (("PK", "PK"), ("KEK", "PK"), ("DB", "KEK"), ("DBT", "KEK"), ("DBX", "KEK")):
         auth = KEYS / f"{role}.auth"
-        if not auth.exists():
-            subprocess.run(
-                ["sign-efi-sig-list", "-k", str(KEYS / f"{signer}.key"), "-c", str(KEYS / f"{signer}.pem"),
-                 role, str(KEYS / f"{role}.esl"), str(auth)],
-                check=True, capture_output=True, timeout=60)
+        # AuthService подписывает имя UTF-16 и GUID, включая регистр db/dbx/dbt.
+        database = role.startswith("DB")
+        variable = role.lower() if database else role
+        guid = ("d719b2cb-3d3a-4596-a3bc-dad00e67656f" if database else
+                "8be4df61-93ca-11d2-aa0d-00e098032b8c")
+        subprocess.run(
+            ["sign-efi-sig-list", "-g", guid, "-k", str(KEYS / f"{signer}.key"),
+             "-c", str(KEYS / f"{signer}.pem"), variable, str(KEYS / f"{role}.esl"), str(auth)],
+            check=True, capture_output=True, timeout=60)
     sizes = " ".join(f"{role.lower()}={len((KEYS / f'{role}.esl').read_bytes())}" for role in KEY_ROLES)
     print(f"HB-RELEASE-KEYS OK dir={KEYS} {sizes}")
     return 0
@@ -177,9 +182,26 @@ def dxe_ranges(fv):
     if not fv.is_file():
         raise SystemExit(f"нет DXEFV: {fv} (сначала build.py --clean без --manifest)")
     data = fv.read_bytes()
-    ranges = []
-    for offset, size, _guid in ffs_files(fv, data):
-        ranges.append({"offset": offset, "length": size, "digest": _triple(data[offset:offset + size])})
+    # M2 проверяет границы по FFS независимо от карты (.ledger/firmware.md).
+    files = ffs_files(fv, data)
+    if not files:
+        raise ValueError("DXEFV без файлов")
+    boundaries = [0, files[0][0]]
+    for offset, size, _guid in files:
+        # Выравнивание предыдущего файла входит в следующий заголовок
+        # либо в хвост. Только тело даёт HB-DXE-02 (§2.3.1 главы 2).
+        if offset != (boundaries[-1] + 7) & ~7 or ((offset + size + 7) & ~7) > len(data):
+            raise ValueError(f"DXEFV: нарушена граница на {offset}")
+        header_size = FFS_HEADER_SIZE + (8 if data[offset + 19] & FFS_ATTRIB_LARGE_FILE else 0)
+        boundaries.append(offset + header_size)
+        if size > header_size:
+            boundaries.append(offset + size)
+    if boundaries[-1] < len(data):
+        boundaries.append(len(data))
+    if len(boundaries) - 1 > POLICY["dxeMaxRanges"]:
+        raise ValueError(f"DXEFV: карта из {len(boundaries) - 1} диапазонов не помещается в манифест")
+    ranges = [{"offset": start, "length": end - start, "digest": _triple(data[start:end])}
+              for start, end in zip(boundaries, boundaries[1:])]
     return ranges
 
 
@@ -252,14 +274,36 @@ def cmd_manifest(_args):
     return 0
 
 
+def cmd_all(args):
+    # DXEFV известен только после сборки с тем же профилем. См. .ledger/firmware.md.
+    cmd_secret(args)
+    cmd_keys(args)
+    jobs = ["--jobs", str(args.jobs)]
+    images = ["--images-only"] if args.images_only else []
+    if args.archive:
+        images.extend(["--archive", args.archive])
+    scripts = Path(__file__).resolve().parent
+    subprocess.run([sys.executable, scripts / "linux.py", *jobs, *images], check=True, timeout=14400)
+    build = [sys.executable, scripts / "build.py", *jobs]
+    subprocess.run([*build, "--clean"], check=True, timeout=3600)
+    cmd_manifest(args)
+    subprocess.run([*build, "--manifest", STAGED_FILE], check=True, timeout=3600)
+    return 0
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=("secret", "keys", "manifest", "all"))
+    parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--archive", type=Path)
+    parser.add_argument("--images-only", action="store_true", help="использовать собранное ядро выпуска")
     args = parser.parse_args(argv)
+    if not 1 <= args.jobs <= 64 or (args.images_only and args.archive):
+        parser.error("Нужно от 1 до 64 потоков и не более одного источника ядра")
     commands = {"secret": cmd_secret, "keys": cmd_keys, "manifest": cmd_manifest}
     try:
         if args.command == "all":
-            return max(commands[name](args) for name in ("secret", "keys", "manifest"))
+            return cmd_all(args)
         return commands[args.command](args)
     except (FileNotFoundError, subprocess.CalledProcessError, ValueError) as error:
         print(f"HB-RELEASE-FAIL {args.command}: {error}")

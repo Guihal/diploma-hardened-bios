@@ -1,4 +1,5 @@
 """Жизненный цикл изолированной пары QEMU и swtpm."""
+from contextlib import ExitStack
 import fcntl
 import os
 import re
@@ -8,6 +9,7 @@ import struct
 import subprocess
 import sys
 import time
+import tempfile
 import zlib
 from pathlib import Path
 
@@ -112,13 +114,55 @@ def disk_with_tampered_uki(source):
     подпись остаётся валидной и образ проходит DxeImageVerification, а
     несовпадение дайджеста с манифестом ловит именно M6.
     """
-    if shutil.which("mcopy") is None or shutil.which("mtype") is None:
-        raise RuntimeError("mcopy/mtype (mtools) не установлен")
-    target = _inject_copy(source, "hb-disk-tampered-uki.raw")
-    tampered = target.parent / "hb-linux-tampered.efi"
-    with open(tampered, "wb") as out:
-        subprocess.run(["mtype", "-i", f"{target}@@{_ESP_OFFSET}", f"::{_UKI_PATH}"],
-                       check=True, stdout=out, timeout=60)
+    return _uki_variant(source, "tamper", _change_checksum)
+
+
+def _uki_variant(source, name, transform):
+    target = _inject_copy(source, f"hb-disk-{name}-uki.raw")
+    esp = f"{target}@@{_ESP_OFFSET}"
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        image = Path(tmp) / "image.efi"
+        with image.open("wb") as stream:
+            subprocess.run(["mtype", "-i", esp, f"::{_UKI_PATH}"], check=True, stdout=stream, timeout=60)
+        size = image.stat().st_size
+        transform(image)
+        # M5 проверяет размер до Security2. Дополняем только неподписанный образ.
+        if image.stat().st_size != size:
+            raise RuntimeError(f"Изменён размер UKI в сценарии {name}")
+        subprocess.run(["mcopy", "-o", "-i", esp, image, f"::{_UKI_PATH}"], check=True, timeout=60)
+    return target
+
+
+def _remove_signature(image):
+    size = image.stat().st_size
+    subprocess.run(["sbattach", "--remove", image], check=True, timeout=60)
+    with image.open("ab") as stream:
+        stream.truncate(size)
+
+
+def _foreign_signature(image):
+    # Одноразовый сертификат той же длины, отсутствующий в db.
+    key, cert = image.with_suffix(".key"), image.with_suffix(".pem")
+    unsigned = image.with_suffix(".unsigned")
+    image.rename(unsigned)
+    subprocess.run(["sbattach", "--remove", unsigned], check=True, timeout=60)
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:3072", "-sha256", "-days", "3650",
+                    "-nodes", "-keyout", key, "-out", cert, "-subj", "/CN=HB XX"],
+                   check=True, timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    subprocess.run(["sbsign", "--key", key, "--cert", cert, "--output", image, unsigned],
+                   check=True, timeout=60)
+    subprocess.run(["sbverify", "--cert", cert, image], check=True, timeout=60)
+
+
+def disk_without_signature(source):
+    return _uki_variant(source, "unsigned", _remove_signature)
+
+
+def disk_with_foreign_signature(source):
+    return _uki_variant(source, "foreign", _foreign_signature)
+
+
+def _change_checksum(tampered):
     data = bytearray(tampered.read_bytes())
     if len(data) < 0x40:
         raise RuntimeError("UKI слишком мал")
@@ -129,10 +173,7 @@ def disk_with_tampered_uki(source):
     value = int.from_bytes(data[checksum:checksum + 4], "little")
     data[checksum:checksum + 4] = ((value + 1) & 0xFFFFFFFF).to_bytes(4, "little")
     tampered.write_bytes(data)
-    subprocess.run(["mcopy", "-o", "-i", f"{target}@@{_ESP_OFFSET}", str(tampered),
-                    f"::{_UKI_PATH}"], check=True, capture_output=True, timeout=60)
-    tampered.unlink()
-    return target
+
 
 
 def _rewrite_gpt_header(stream, lba, disk_guid):
@@ -199,11 +240,42 @@ def drop_secure_boot_keys(profile, timeout, disk=None):
 
 
 
+def require_idle_tpm(directory):
+    """Проверить владельца до очистки стенда. Чужие процессы никогда не останавливаем."""
+    target = directory.resolve()
+    for process in Path("/proc").glob("[0-9]*"):
+        try:
+            if (process / "comm").read_bytes().rstrip() != b"swtpm":
+                continue
+            args = (process / "cmdline").read_bytes().split(b"\0")
+            for flag, value in zip(args, args[1:]):
+                if flag != b"--tpmstate" or not value.startswith(b"dir="):
+                    continue
+                path = Path(os.fsdecode(value[4:].split(b",", 1)[0]))
+                if not path.is_absolute():
+                    path = process / "cwd" / path
+                if path.resolve() == target:
+                    raise RuntimeError(f"Состояние TPM занято swtpm PID {process.name}: {target}")
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue  # Процесс успел завершиться либо его аргументы недоступны этому пользователю.
+
+
+def prepare_tpm(directory, banks="sha256"):
+    """Создать TPM только для новой установки или одноразового испытания."""
+    directory.mkdir(parents=True, exist_ok=False)
+    prepared = subprocess.run(
+        ["swtpm_setup", "--tpm2", "--tpmstate", str(directory), "--pcr-banks", banks],
+        capture_output=True, text=True, timeout=30)
+    if prepared.returncode != 0:
+        raise RuntimeError(f"swtpm_setup: {prepared.stderr.strip() or prepared.stdout.strip()}")
+
+
 class Stand:
     """Запуск swtpm и QEMU с гарантированной остановкой обоих процессов."""
 
     def __init__(self, profile, preserve=False, pcr_banks="sha256", no_tpm=False, inject=None, code=None,
-                 fw_cfg=None, disk=None, pci_extra=False):
+                 fw_cfg=None, disk=None, pci_extra=False, *, work=None, variables=None, display="none",
+                 tpm_dir=None, trace_tpm=True):
         self.profile = profile
         self.preserve = preserve
         self.pcr_banks = pcr_banks
@@ -213,8 +285,16 @@ class Stand:
         self.fw_cfg = fw_cfg or {}
         self.disk = Path(disk) if disk else None
         self.pci_extra = pci_extra
-        self.work = config.run_dir(profile)
-        self.tpm_dir = self.work / "tpm"
+        self.work = work or config.run_dir(profile)
+        self.variables = variables or config.variables(profile)
+        self.display = display
+        if tpm_dir is not None and not preserve:
+            raise ValueError("Внешний TPM допустим только с сохранением состояния")
+        self.tpm_dir = tpm_dir or self.work / "tpm"
+        self.trace_tpm = trace_tpm
+        self.runtime = None
+        self.control = self.tpm_dir / "swtpm.sock"
+        self.qmp_path = self.work / "qmp.sock"
         self.debug_log = self.work / "debug.log"
         self.serial_log = self.work / "serial.log"
         self.console = self.work / "console.ppm"
@@ -232,6 +312,7 @@ class Stand:
 
     def _start(self):
         self._acquire_lock()
+        require_idle_tpm(self.tpm_dir)
         code = Path(self.code) if self.code else config.firmware_code(self.profile)
         if not code.exists():
             raise RuntimeError(f"нет прошивки: {code} (сначала tools/hb/build.py)")
@@ -241,30 +322,27 @@ class Stand:
             # Повторный старт после обрыва: TPM и образ переменных сохраняются.
             for name in ("debug.log", "serial.log", "console.ppm", "qemu.err", "swtpm.err", "swtpm.log"):
                 (self.work / name).unlink(missing_ok=True)
-            self._reap_stale_tpm()
         else:
-            self._reap_stale_tpm()
             shutil.rmtree(self.work, ignore_errors=True)
             self.work.mkdir(parents=True, exist_ok=True)
-            self.tpm_dir.mkdir(parents=True, exist_ok=True)
-            # Подготовка swtpm: для испытаний изделия активен только банк SHA-256
-            # (docs/environment.md). Прошивка маску проверяет, но не меняет.
-            prepared = subprocess.run(
-                ["swtpm_setup", "--tpm2", "--tpmstate", str(self.tpm_dir), "--pcr-banks", self.pcr_banks],
-                capture_output=True, text=True, timeout=30)
-            if prepared.returncode != 0:
-                raise RuntimeError(f"swtpm_setup: {prepared.stderr.strip() or prepared.stdout.strip()}")
-            shutil.copyfile(config.variables(self.profile), self.work / "HB_VARS.fd")
+            prepare_tpm(self.tpm_dir, self.pcr_banks)
+            shutil.copyfile(self.variables, self.work / "HB_VARS.fd")
+        # sockaddr_un.sun_path в Linux вмещает 107 байт пути и завершающий нуль.
+        if max(len(os.fsencode(p)) for p in (self.control, self.qmp_path)) > 107:
+            self.runtime = tempfile.TemporaryDirectory(prefix="hb-", dir="/tmp")
+            self.control = Path(self.runtime.name) / "swtpm.sock"
+            self.qmp_path = Path(self.runtime.name) / "qmp.sock"
         self.qemu_err = open(self.work / "qemu.err", "w")
         self.swtpm_err = open(self.work / "swtpm.err", "w")
         if not self.no_tpm:
+            trace = ["--log", f"file={self.work / 'swtpm.log'},level=5"] if self.trace_tpm else []
             self.swtpm = subprocess.Popen(
                 ["swtpm", "socket", "--tpm2", "--tpmstate", f"dir={self.tpm_dir}",
-                 "--ctrl", f"type=unixio,path={self.tpm_dir / 'swtpm.sock'}",
-                 "--log", f"file={self.work / 'swtpm.log'},level=5"],
+                 "--ctrl", f"type=unixio,path={self.control}",
+                 *trace],
                 stdout=self.swtpm_err, stderr=self.swtpm_err,
                 preexec_fn=_die_with_parent)
-            _wait_socket(self.tpm_dir / "swtpm.sock", 10)
+            _wait_socket(self.control, 10)
         if self.inject in SECTION_FAULTS:
             code = diagnostic.corrupt_section(self.profile, code, self.work, self.inject)
         qemu = ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-m", "1024", "-smp", "2",
@@ -284,7 +362,7 @@ class Stand:
             # romfile= сохраняет условие check_romfiles (option ROM отсутствуют).
             qemu += ["-device", "virtio-rng-pci,romfile="]
         if not self.no_tpm:
-            qemu += ["-chardev", f"socket,id=chrtpm,path={self.tpm_dir / 'swtpm.sock'}",
+            qemu += ["-chardev", f"socket,id=chrtpm,path={self.control}",
                      "-tpmdev", "emulator,id=tpm0,chardev=chrtpm", "-device", "tpm-crb,tpmdev=tpm0"]
         if self.inject and self.inject.startswith("tcg-"):
             # Инъекция читается доработанными Tcg2Pei/Tcg2Dxe только в диагностической сборке.
@@ -293,12 +371,12 @@ class Stand:
             qemu += ["-fw_cfg", f"name={name},string={value}"]
         # До первого исполнения проверяем фактические устройства, включая ROM по умолчанию.
         qemu += ["-S"]
-        qemu += ["-display", "none", *VGA_ARGS, "-net", "none", "-monitor", "none", "-serial", f"file:{self.work / 'serial.log'}",
-                 "-qmp", f"unix:{self.work / 'qmp.sock'},server=on,wait=off",
+        qemu += ["-display", self.display, *VGA_ARGS, "-net", "none", "-monitor", "none", "-serial", f"file:{self.work / 'serial.log'}",
+                 "-qmp", f"unix:{self.qmp_path},server=on,wait=off",
                  "-debugcon", f"file:{self.debug_log}", "-global", "isa-debugcon.iobase=0x402"]
         self.qemu = subprocess.Popen(qemu, stdout=self.qemu_err, stderr=self.qemu_err,
                                      preexec_fn=_die_with_parent)
-        self.sock = qmp_connect(self.work / "qmp.sock", 15)
+        self.sock = qmp_connect(self.qmp_path, 15)
         qmp_command(self.sock, {"execute": "qmp_capabilities"})
         tree = qmp_command(self.sock, {"execute": "human-monitor-command",
                                       "arguments": {"command-line": "info qtree"}})
@@ -315,23 +393,54 @@ class Stand:
             raise RuntimeError("QMP не возобновил исполнение")
         return self
 
+    def status(self):
+        # Опрос QMP продолжается и после входа. Никогда не повторяем TPM-команды
+        # при задержке виртуального устройства (.ledger/firmware.md, Q2).
+        reply = qmp_command(self.sock, {"execute": "query-status"})
+        if "return" not in reply:
+            raise RuntimeError(f"query-status: {reply.get('error')}")
+        return reply["return"]
+
+    def wait_exit(self):
+        """Обслуживаем QMP, пока пользователь работает с окном QEMU."""
+        while self.qemu.poll() is None:
+            try:
+                self.status()
+            except (OSError, RuntimeError) as error:
+                # При закрытии окна сокет может закрыться раньше процесса.
+                try:
+                    return self.qemu.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    raise RuntimeError(f"Потеряна связь с QEMU: {error}") from error
+            time.sleep(0.2)
+        return self.qemu.returncode
+
     def __exit__(self, *exc):
-        if self.sock is not None:
-            self.sock.close()
-        _terminate(self.qemu, 10)
-        self._stop_tpm()
-        for name in ("qemu_err", "swtpm_err"):
-            stream = getattr(self, name, None)
-            if stream is not None:
-                stream.close()
-        if self.lock is not None:
-            self.lock.close()
-            self.lock = None
+        # Сокет QMP может закрыться во время последнего query-status.
+        # Даже при ошибке закрытия освобождаем процессы и блокировку (.ledger/firmware.md).
+        with ExitStack() as cleanup:
+            if self.lock is not None:
+                cleanup.callback(self.lock.close)
+                self.lock = None
+            for name in ("qemu_err", "swtpm_err"):
+                stream = getattr(self, name, None)
+                if stream is not None:
+                    cleanup.callback(stream.close)
+            if self.runtime is not None:
+                cleanup.callback(self.runtime.cleanup)
+            cleanup.callback(self._stop_tpm)
+            cleanup.callback(_terminate, self.qemu, 10)
+            if self.sock is not None:
+                try:
+                    self.sock.close()
+                except (BrokenPipeError, ConnectionResetError):
+                    if self.qemu is None or self.qemu.poll() != 0:
+                        raise
         return False
 
     def _acquire_lock(self):
         """Один стенд на профиль: параллельные прогоны делят TPM и портят его."""
-        path = config.BUILD_ROOT / "run" / f"{self.profile}.stand.lock"
+        path = self.work.parent / f"{self.work.name}.stand.lock"
         path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = path.open("a")
         try:
@@ -341,34 +450,11 @@ class Stand:
             self.lock = None
             raise RuntimeError(f"стенд {self.profile} уже используется другим процессом ({path})")
 
-    def _reap_stale_tpm(self):
-        """Убить брошенный swtpm этого стенда: иначе два QEMU делят один TPM."""
-        marker = f"--tpmstate dir={self.tpm_dir}"
-        try:
-            found = subprocess.run(["pgrep", "-f", marker], capture_output=True, text=True)
-        except FileNotFoundError:
-            return
-        pids = [int(value) for value in found.stdout.split() if value.strip()]
-        for pid in pids:
-            try:
-                os.kill(pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-        deadline = time.monotonic() + 5
-        while pids and time.monotonic() < deadline:
-            pids = [pid for pid in pids if Path(f"/proc/{pid}").exists()]
-            time.sleep(0.1)
-        for pid in pids:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-
     def _stop_tpm(self):
         if self.swtpm is None:
             return
         ioctl = shutil.which("swtpm_ioctl")
-        control = self.tpm_dir / "swtpm.sock"
+        control = self.control
         if ioctl and control.exists():
             # Штатное завершение сохраняет согласованное состояние; SIGTERM -
             # запасной путь, если swtpm уже не отвечает.

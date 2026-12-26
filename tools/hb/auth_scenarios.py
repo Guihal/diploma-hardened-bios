@@ -178,7 +178,8 @@ def script_admin_fallback(profile, pcr_banks, timeout, code, disk=None, preserve
                         print("AUTH-ADMIN-FALLBACK-PARTIAL role=admin init=not-checked(no-disk)", flush=True)
                         return 1
                     serial_start = 0
-                    init = wait_serial(stand, r"^HB-INIT-READY\b", min(timeout, 180), serial_start)
+                    keyboard.boot_from_admin(stand, timeout, 0)
+                    init = wait_serial(stand, r"^HB-INIT-READY rootfs=ext4 lockdown=integrity ima=enforce pcr10=", min(timeout, 180), serial_start)
                     if init is None:
                         raise RuntimeError("fallback: M3-BOOT-OK role=admin, но HB-INIT-READY не появился")
                     print(f"fallback init {init}", flush=True)

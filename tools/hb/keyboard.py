@@ -35,6 +35,11 @@ def press(stand, key):
     time.sleep(0.09)
 
 
+def boot_from_admin(stand, timeout, start):
+    wait_marker(stand, r"^M3-ADMIN-MENU$", timeout, start)
+    press(stand, "ret")
+
+
 def submit(stand, text):
     for char in text:
         press(stand, char)

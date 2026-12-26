@@ -53,7 +53,7 @@ def _verify_dxe_map(tool, slot, fv):
     expected = json.loads(subprocess.check_output([tool, "dxe-map", slot], timeout=30))
     actual = release.dxe_ranges(fv / "DXEFV.Fv")
     if len(actual) != len(expected):
-        raise ValueError(f"DXEFV содержит {len(actual)} файлов, в манифесте {len(expected)}")
+        raise ValueError(f"DXEFV содержит {len(actual)} диапазонов, в манифесте {len(expected)}")
     for index, (entry, reference) in enumerate(zip(actual, expected)):
         if entry != reference:
             raise ValueError(f"DXEFV не совпадает с манифестом в диапазоне {index}. "
