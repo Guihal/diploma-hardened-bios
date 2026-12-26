@@ -136,7 +136,7 @@ HARD-блокер, но требуемую обычную загрузку не 
 
 ## UNIT-1 (U9 входы выпуска) — точка A достигнута (21.12.2026)
 
-Воркер (SubQ Savant) по плану PLAN-u1 (исправлен критиком glm-5.4 по D1–D7):
+Воркер (SubQ Savant) по плану PLAN-u1 (исправлен критиком по D1–D7):
 созданы `tools/hb/digest.py`, `tools/hb/release.py`, `HbReleaseSpec.hpp/.cpp`,
 `ReleaseSpecTests.hpp`; изменены `diagnostic.py`, `check_profile.py`,
 `HbManifestLib.inf`, `apps/hb-manifest/*`, `ManifestHostTest.cpp`.
@@ -166,7 +166,7 @@ TCG — CachyOS ISA), `ima: policy update completed`. UKI `$REL/uki/hb-linux.efi
 16 498 464 Б подписан DB; GPT+ESP `$REL/disk/hb-disk.raw` (ESP 64 MiB, LBA 2048),
 `/loader/random-seed` attrs 0x21; дайджеты `$REL/disk/disk-digests.json`.
 
-**UNIT-1 критик (glm-5.4): блокирующих дефектов нет.** Advisory: (1) HbReleaseSpec.cpp
+**UNIT-1 критик: блокирующих дефектов нет.** Advisory: (1) HbReleaseSpec.cpp
 линкуется --whole-archive в SEC (инструментальный код в библиотеке доверия; 795 строк >
 лимита — разбить); (2) неконнонический JSON (`015`) принимается; (3) ValidatePolicy слабее
 ValidateAuthPolicy (129/5/1/0 проходят); (4) нулевые дайджесты UKI/GPT/ESP принимаются —

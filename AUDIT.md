@@ -397,8 +397,8 @@ Added support for Secure Boot». Отклонение остаётся верн�
 
 ### С21. AGENTS.md расходится с документами и правилами владельца
 
-`AGENTS.md:51` — два хеша против трёх; `:54` — модель `opencode-go/longcat-2.5` (устарела: владелец указал
-glm-5.4); `:22`, `:36` — путь `/home/penis/tmp/edk2-ref` вопреки правилу «Never /tmp, never /home/penis/tmp».
+`AGENTS.md:51` — два хеша против трёх; `:54` — модель `opencode-go/longcat-2.5` (устарела).
+`:22`, `:36` — путь `/home/penis/tmp/edk2-ref` вопреки правилу «Never /tmp, never /home/penis/tmp».
 
 ### С22. Реестр ссылок неполон
 

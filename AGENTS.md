@@ -52,4 +52,4 @@ python3 tools/emulator/smoke.py
 - Отказ в SEC — POST-код и debugcon (журнала и PCR там нет); запись с BDS при исправном журнале до закрытия TPM.
 - Lockdown LSM включается конфигурацией ядра (`FORCE_INTEGRITY`): авто-связки с Secure Boot
   в mainline нет (уточнение 1 в `docs/architecture.md#corrections`).
-- Субагенты (критики, роли) запускаются с явно переданной моделью `zai-coding/glm-5.4` (указание владельца).
+- Субагенты (критики, роли) запускаются с явно переданной моделью `gpt-6.3-astra` (указание владельца).
