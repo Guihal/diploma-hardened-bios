@@ -88,6 +88,12 @@ def _apply_patches(edk2):
 
 def _env(edk2):
     env = dict(os.environ)
+    # При параллельной линковке LTO системный tmpfs может закончиться.
+    # Храним промежуточные файлы рядом со сборкой, сохраняя явный TMPDIR.
+    if not env.get("TMPDIR"):
+        scratch = config.BUILD_ROOT / "tmp"
+        scratch.mkdir(mode=0o700, exist_ok=True)
+        env["TMPDIR"] = str(scratch.resolve())
     # BaseTools иначе подставляет текущее время. Эпоха коммита EDK2_COMMIT.
     env.setdefault("SOURCE_DATE_EPOCH", "1786522436")
     pythonpath = str(edk2 / "BaseTools" / "Source" / "Python")

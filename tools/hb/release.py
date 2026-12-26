@@ -173,13 +173,12 @@ def _file(path):
     return path.read_bytes() if path.is_file() else None
 
 
-def _dxe_ranges():
-    fv = config.build_dir("hardened") / "FV" / "DXEFV.Fv"
+def dxe_ranges(fv):
     if not fv.is_file():
         raise SystemExit(f"нет DXEFV: {fv} (сначала build.py --clean без --manifest)")
     data = fv.read_bytes()
     ranges = []
-    for offset, size, _guid in ffs_files(fv):
+    for offset, size, _guid in ffs_files(fv, data):
         ranges.append({"offset": offset, "length": size, "digest": _triple(data[offset:offset + size])})
     return ranges
 
@@ -228,7 +227,7 @@ def build_spec():
                  "diskGuid": disk[512 + 56:512 + 72].hex()},
             ],
         },
-        "dxeRanges": _dxe_ranges(),
+        "dxeRanges": dxe_ranges(config.build_dir("hardened") / "FV" / "DXEFV.Fv"),
     }
 
 

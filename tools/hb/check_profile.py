@@ -19,34 +19,55 @@ import config
 
 FFS_HEADER_SIZE = 24
 FV_SIGNATURE = b"_FVH"
-FILE_ERASED = 0xFF
+FFS_ATTRIB_LARGE_FILE = 0x01
 
 
-def ffs_files(fv_path):
+def ffs_files(fv_path, data=None):
     """(смещение, длина, GUID) каждого FFS-файла тома в порядке следования.
 
     Один обход на всех потребителей: check_profile сверяет GUID, release.py
     снимает диапазоны DXEFV для карты манифеста.
     """
-    data = fv_path.read_bytes()
+    if data is None:
+        data = fv_path.read_bytes()
     if len(data) < 0x48 or data[40:44] != FV_SIGNATURE:
         raise ValueError(f"{fv_path}: не FV (нет сигнатуры _FVH)")
     header_length = struct.unpack_from("<H", data, 0x30)[0]
     ext_offset = struct.unpack_from("<H", data, 0x34)[0]
+    fv_length = struct.unpack_from("<Q", data, 0x20)[0]
+    if fv_length != len(data) or not 56 <= header_length <= fv_length:
+        raise ValueError(f"{fv_path}: неверная длина тома или заголовка FV")
     start = header_length
     if ext_offset:
+        if ext_offset + 20 > fv_length:
+            raise ValueError(f"{fv_path}: усечённый расширенный заголовок FV")
         ext_size = struct.unpack_from("<I", data, ext_offset + 16)[0]
+        if ext_size < 20 or ext_offset + ext_size > fv_length:
+            raise ValueError(f"{fv_path}: неверная длина расширенного заголовка FV")
         start = max(start, ext_offset + ext_size)
-    fv_length = struct.unpack_from("<Q", data, 0x20)[0]
+    # Как в M2 NextFile, проверяем весь свободный хвост. Первый байт GUID
+    # допустимого файла может совпадать со стёртым байтом.
+    erased = 0xff if struct.unpack_from("<I", data, 44)[0] & 0x800 else 0
     files = []
     offset = (start + 7) & ~7
-    while offset + FFS_HEADER_SIZE <= min(fv_length, len(data)):
-        name = data[offset:offset + 16]
-        if name[0] == FILE_ERASED:
+    while offset < fv_length:
+        header = data[offset:offset + FFS_HEADER_SIZE]
+        if header == bytes([erased]) * len(header):
+            if data.count(erased, offset) != fv_length - offset:
+                raise ValueError(f"{fv_path}: данные после свободного заголовка FFS на {offset}")
             break
-        size = int.from_bytes(data[offset + 20:offset + 23], "little")
-        if size < FFS_HEADER_SIZE:
-            raise ValueError(f"{fv_path}: нулевой размер FFS на смещении {offset}")
+        if len(header) < FFS_HEADER_SIZE:
+            raise ValueError(f"{fv_path}: усечённый заголовок FFS на {offset}")
+        name = header[:16]
+        size = int.from_bytes(header[20:23], "little")
+        minimum = FFS_HEADER_SIZE
+        if header[19] & FFS_ATTRIB_LARGE_FILE:
+            minimum += 8
+            if size or offset + minimum > fv_length:
+                raise ValueError(f"{fv_path}: неверный расширенный заголовок FFS на {offset}")
+            size = struct.unpack_from("<Q", data, offset + FFS_HEADER_SIZE)[0]
+        if size < minimum or offset + size > fv_length:
+            raise ValueError(f"{fv_path}: неверный размер FFS на смещении {offset}")
         files.append((offset, size, name.hex()))
         offset = (offset + size + 7) & ~7
     return files

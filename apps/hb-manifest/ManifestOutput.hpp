@@ -1,18 +1,46 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #pragma once
 namespace {
-std::string Hex(const std::uint8_t* bytes, std::size_t size)
+std::string Hex(const std::uint8_t* bytes, std::size_t size, std::size_t limit = 8)
 {
   static const char kDigits[] = "0123456789abcdef";
   std::string text;
-  for (std::size_t i = 0; i < size && i < 8; ++i) {
+  for (std::size_t i = 0; i < size && i < limit; ++i) {
     text.push_back(kDigits[bytes[i] >> 4]);
     text.push_back(kDigits[bytes[i] & 0x0F]);
   }
-  if (size > 8) {
+  if (size > limit) {
     text += "...";
   }
   return text;
+}
+
+// Для сверки DXEFV при упаковке нужен полный дайджест каждой записи.
+// Формат JSON совпадает с dxeRanges спецификации выпуска.
+int DxeMap(const char* path)
+{
+  std::vector<std::uint8_t> data;
+  if (!ReadFile(path, data)) {
+    return 1;
+  }
+  const auto opened = ManifestReader::Open(data.data(), data.size());
+  if (!opened) {
+    return Fail(opened.Error(), "карта DXE");
+  }
+  const auto& reader = opened.Value();
+  std::printf("[");
+  for (std::size_t i = 0; i < reader.DxeRangeCount(); ++i) {
+    const auto range = reader.DxeRange(i);
+    const auto& digest = range.digest;
+    std::printf(R"(%s{"offset":%llu,"length":%llu,"digest":{"sha256":"%s","sha512":"%s","streebog256":"%s"}})",
+                i == 0 ? "" : ",", static_cast<unsigned long long>(range.offset),
+                static_cast<unsigned long long>(range.length),
+                Hex(digest.sha256.bytes, sizeof(digest.sha256.bytes), 32).c_str(),
+                Hex(digest.sha512.bytes, sizeof(digest.sha512.bytes), 64).c_str(),
+                Hex(digest.streebog256.bytes, sizeof(digest.streebog256.bytes), 32).c_str());
+  }
+  std::puts("]");
+  return 0;
 }
 
 int Dump(const char* path)

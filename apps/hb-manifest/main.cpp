@@ -6,6 +6,7 @@
     hb-manifest create <file>                     записать фикстурный манифест в файл
     hb-manifest diag <file> <inputs>              лабораторный манифест: дайджест SEC и верификатор из файла
     hb-manifest dump <file>                       разобрать манифест и напечатать разделы
+    hb-manifest dxe-map <file>                    вывести карту DXE в формате JSON
     hb-manifest events                           напечатать каталог событий
     hb-manifest release <spec.json> <file> [--allow-incomplete]
                                                  собрать образ выпуска из спецификации
@@ -42,7 +43,7 @@ namespace {
 
 int Usage()
 {
-  std::printf("usage: hb-manifest {selftest | create <file> | diag <file> <inputs> | dump <file> | "
+  std::printf("usage: hb-manifest {selftest | create <file> | diag <file> <inputs> | dump <file> | dxe-map <file> | "
               "events | release <spec> <file> [--allow-incomplete] | stage <initial> <forbidden> "
               "<file> | bind <initial> <digests> <file>}\n");
   return 2;
@@ -64,6 +65,9 @@ int main(int argc, char** argv)
   }
   if (command == "diag" && argc == 4) {
     return Create(argv[2], argv[3]);
+  }
+  if (command == "dxe-map" && argc == 3) {
+    return DxeMap(argv[2]);
   }
   if (command == "dump" && argc == 3) {
     return Dump(argv[2]);

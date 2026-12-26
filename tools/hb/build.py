@@ -18,6 +18,7 @@ SECFV, затем дайджесты сжатого тома GUIDED-секции
 """
 
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -27,6 +28,7 @@ from tempfile import TemporaryDirectory
 import config
 import diagnostic
 import edk_build
+import release
 
 
 def _build_arguments(profile, diag, jobs):
@@ -43,6 +45,20 @@ def _build_arguments(profile, diag, jobs):
         arguments += ["-D", f"{name}={value}"]
     arguments += ["-D", f"HB_DIAG_BUILD={'TRUE' if diag else 'FALSE'}"]
     return arguments
+
+
+def _verify_dxe_map(tool, slot, fv):
+    # Стабильность сжатого тома не гарантирует актуальность переданной карты.
+    # Читаем именно упакованный манифест через общий парсер M2.
+    expected = json.loads(subprocess.check_output([tool, "dxe-map", slot], timeout=30))
+    actual = release.dxe_ranges(fv / "DXEFV.Fv")
+    if len(actual) != len(expected):
+        raise ValueError(f"DXEFV содержит {len(actual)} файлов, в манифесте {len(expected)}")
+    for index, (entry, reference) in enumerate(zip(actual, expected)):
+        if entry != reference:
+            raise ValueError(f"DXEFV не совпадает с манифестом в диапазоне {index}. "
+                             "Повторите release.py manifest и сборку с --manifest")
+    print(f"HB-DXE-MAP ranges={len(actual)}")
 
 
 def _two_pass(args, edk2, arguments, log_path):
@@ -65,6 +81,8 @@ def _two_pass(args, edk2, arguments, log_path):
         initial = slot.read_bytes()
         if edk_build.run_build(edk2, arguments, log_path.with_suffix(".first.log")):
             return 1
+        if not args.diag:
+            _verify_dxe_map(tool, slot, fv)
         compact = (fv / "FVMAIN_COMPACT.Fv").read_bytes()
         if (fv / "SECFV.Fv").read_bytes().count(initial) != 1:
             raise ValueError("манифест первого прохода отсутствует или неоднозначен")
