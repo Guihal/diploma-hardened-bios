@@ -243,10 +243,14 @@ def install(args):
         print(f"HB-INSTALL-OK version={version} generation={generation.name}")
 
 
-def run(args):
+def run(args, *, check_only=False):
     state = args.state
     with locked(state), tempfile.TemporaryDirectory(dir=state) as tmp:
         generation, record = accepted(state, args.public)
+        if check_only:
+            check_record(generation / "bundle", args.public, record)
+            print(f"HB-INSTALLED-OK version={record['version']}")
+            return
         # Отдельная приватная копия защищает сеанс от подмены путей в каталоге выпуска.
         folder = Path(tmp)
         bundle.copy_files(generation / "bundle", folder)

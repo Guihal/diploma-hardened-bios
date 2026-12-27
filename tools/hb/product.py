@@ -29,6 +29,7 @@ def main():
         if name == "install":
             cmd.add_argument("--timeout", type=int, default=600, help="ожидание события пробной загрузки, с")
         if name == "run":
+            cmd.add_argument("--check-only", action="store_true", help="проверить установленный выпуск без запуска ВМ")
             cmd.add_argument("--display", choices=("gtk", "sdl", "none"), default="gtk")
     args = parser.parse_args()
     os.umask(0o077)
@@ -45,7 +46,7 @@ def main():
         if args.action == "install":
             installation.install(args)
         else:
-            installation.run(args)
+            installation.run(args, check_only=args.check_only)
 
 
 if __name__ == "__main__":
